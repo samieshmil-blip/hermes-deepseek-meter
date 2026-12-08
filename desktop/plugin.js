@@ -744,14 +744,14 @@ function Panel({ data, error, fetchedAt, sessionUsage }) {
       : null
   ] }))
 
-  // ── which model is doing the work (today) ─────────────────────────
+  // ── which model is doing the work (all time) ──────────────────────
   if (usage?.models?.length) {
     rows.push(jsx('div', { className: 'dsm-caption-inline', children: t('modelsAll') }))
     rows.push(jsxs('div', { className: 'dsm-group', children: usage.models.slice(0, 6).map(model =>
       jsx(Labelled, {
         label: model.model,
         value: formatTokens(model.input + model.output) + ' · ' + money(model.cost_usd),
-        hint: t('today') + ' · ' + t('inOut') + ': ' + formatTokens(model.input) + ' / ' + formatTokens(model.output)
+        hint: t('allTime') + ' · ' + t('inOut') + ': ' + formatTokens(model.input) + ' / ' + formatTokens(model.output)
           + ' · ' + t('calls') + ': ' + (model.calls || 0)
       }, model.model)
     ) }))
