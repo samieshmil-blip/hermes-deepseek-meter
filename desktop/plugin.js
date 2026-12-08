@@ -121,6 +121,7 @@ const LOCALES = {
     peakPeak: 'peak ×2',
     peakOff: 'off-peak',
     hintPeak: 'DeepSeek doubles prices in 01:00–04:00 and 06:00–10:00 UTC, Mon–Fri',
+    costNote: 'Cost is a Hermes estimate (off-peak, this app only): DeepSeek Harness and other clients are not counted — the real spend is in the DeepSeek console.',
     updated: 'Updated',
     account: 'Account',
     unavailable: 'unavailable',
@@ -168,6 +169,7 @@ const LOCALES = {
     peakPeak: 'пик ×2',
     peakOff: 'off-peak',
     hintPeak: 'DeepSeek удваивает цену в 01:00–04:00 и 06:00–10:00 UTC, Пн–Пт',
+    costNote: 'Стоимость — оценка Hermes (off-peak, только это приложение): запросы DeepSeek Harness и других клиентов не учтены — точный расход в кабинете DeepSeek.',
     updated: 'Обновлено',
     account: 'Аккаунт',
     unavailable: 'недоступен',
@@ -215,6 +217,7 @@ const LOCALES = {
     peakPeak: 'пік ×2',
     peakOff: 'off-peak',
     hintPeak: 'DeepSeek подвоює ціну в 01:00–04:00 і 06:00–10:00 UTC, Пн–Пт',
+    costNote: 'Вартість — оцінка Hermes (off-peak, лише цей застосунок): запити DeepSeek Harness та інших клієнтів не враховані — точна витрата в кабінеті DeepSeek.',
     updated: 'Оновлено',
     account: 'Обліковий запис',
     unavailable: 'недоступний',
@@ -262,6 +265,7 @@ const LOCALES = {
     peakPeak: 'pico ×2',
     peakOff: 'valle',
     hintPeak: 'DeepSeek duplica el precio 01:00–04:00 y 06:00–10:00 UTC, lun–vie',
+    costNote: 'El coste es una estimación de Hermes (horas valle, solo esta app): DeepSeek Harness y otros clientes no se cuentan — el gasto real está en la consola de DeepSeek.',
     updated: 'Actualizado',
     account: 'Cuenta',
     unavailable: 'no disponible',
@@ -309,6 +313,7 @@ const LOCALES = {
     peakPeak: 'Peak ×2',
     peakOff: 'Off-Peak',
     hintPeak: 'DeepSeek verdoppelt den Preis 01:00–04:00 und 06:00–10:00 UTC, Mo–Fr',
+    costNote: 'Kosten sind eine Hermes-Schätzung (Off-Peak, nur diese App): DeepSeek Harness und andere Clients zählen nicht — der echte Verbrauch steht in der DeepSeek-Konsole.',
     updated: 'Aktualisiert',
     account: 'Konto',
     unavailable: 'nicht verfügbar',
@@ -356,6 +361,7 @@ const LOCALES = {
     peakPeak: 'pic ×2',
     peakOff: 'heures creuses',
     hintPeak: 'DeepSeek double le prix 01:00–04:00 et 06:00–10:00 UTC, lun–ven',
+    costNote: 'Le coût est une estimation Hermes (heures creuses, cette app uniquement) : DeepSeek Harness et les autres clients ne sont pas comptés — la dépense réelle est dans la console DeepSeek.',
     updated: 'Actualisé',
     account: 'Compte',
     unavailable: 'indisponible',
@@ -403,6 +409,7 @@ const LOCALES = {
     peakPeak: '高峰 ×2',
     peakOff: '低谷',
     hintPeak: 'DeepSeek 在 UTC 01:00–04:00 与 06:00–10:00（周一至周五）价格翻倍',
+    costNote: '费用为 Hermes 估算（低谷价，仅限本应用）：DeepSeek Harness 及其他客户端未计入——实际支出请见 DeepSeek 控制台。',
     updated: '更新于',
     account: '账户',
     unavailable: '不可用',
@@ -450,6 +457,7 @@ const LOCALES = {
     peakPeak: 'ピーク ×2',
     peakOff: 'オフピーク',
     hintPeak: 'DeepSeek は UTC 01:00–04:00 と 06:00–10:00（月〜金）で 2 倍',
+    costNote: '費用は Hermes の推定値です（オフピーク、このアプリのみ）。DeepSeek Harness など他のクライアントは含まれません。実際の支出は DeepSeek コンソールで確認してください。',
     updated: '更新',
     account: 'アカウント',
     unavailable: '利用不可',
@@ -627,9 +635,7 @@ function useStats() {
 function toneFor(balance, usage, error) {
   if (error || (balance && balance.ok === false) || (usage && usage.ok === false)) return 'down'
   if (balance?.stale) return 'stale'
-  const perCall = perCallUsd(usage?.today)
-  if (perCall == null) return 'ok'
-  return costTone(perCall)
+  return 'ok'
 }
 
 // ── components ─────────────────────────────────────────────────────────────
@@ -803,6 +809,7 @@ function Panel({ data, error, fetchedAt, sessionUsage }) {
     rows.push(jsx('div', { className: 'dsm-error', children: t('usageError', String(usage.error || '—')) }))
   }
   rows.push(jsx('div', { className: 'dsm-caption', children: captionText(t, data?.compression) }))
+  rows.push(jsx('div', { className: 'dsm-caption-inline', children: t('costNote') }))
   if (data?.ledger_since) {
     rows.push(jsx('div', { className: 'dsm-caption-inline', children: t('ledgerSince', formatDayFromIso(data.ledger_since)) }))
   }
