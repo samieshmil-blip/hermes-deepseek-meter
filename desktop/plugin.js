@@ -20,11 +20,6 @@ const REFRESH_MS = 20000
 // Per-request cost bands in USD: below CHEAP is a light call, above PRICEY a heavy one.
 const CALL_CHEAP_USD = 0.001
 const CALL_PRICEY_USD = 0.003
-// Top-up ledger: DeepSeek's API reports only what is left, never what was paid in,
-// so the plugin snapshots the balance and reads growth as top-ups.
-const TOPUP_KEY = 'topup-ledger'
-const TOPUP_DAYS = 30
-const TOPUP_KEEP_MS = 90 * 24 * 3600 * 1000
 // Display currency for costs and the per-request price (Settings → Plugins).
 const CURRENCY_KEY = 'display-currency'
 const SECONDARY_KEY = 'secondary-currency'
@@ -109,10 +104,7 @@ const LOCALES = {
   en: {
     title: 'DeepSeek',
     balance: 'Balance',
-    toppedUp: 'Topped up',
     granted: 'Granted',
-    toppedUp30d: 'Last 30 days',
-    topupSince: date => `tracking since ${date}`,
     perCall: 'Per request',
     fxRate: 'Rate, ¥ per $',
     total: 'Total',
@@ -120,9 +112,7 @@ const LOCALES = {
     month: 'Last 30 days',
     modelsToday: 'Models · today',
     hintBalance: 'Balance left on the DeepSeek account',
-    hintToppedUp: 'Left from paid top-ups — not a payment history',
     hintCost: 'Estimated with the Hermes price table for this period',
-    hintModels: 'Tokens and cost per model, today',
     settingsCurrency: 'Currency for costs',
     settingsSecondary: 'Reference currency',
     settingsNote: 'Hermes computes costs in USD; the other currencies use the daily rate. The balance always stays in the account currency.',
@@ -156,10 +146,7 @@ const LOCALES = {
   ru: {
     title: 'DeepSeek',
     balance: 'Баланс',
-    toppedUp: 'Пополнено',
     granted: 'Грант',
-    toppedUp30d: 'За 30 дней',
-    topupSince: date => `учёт с ${date}`,
     perCall: 'За запрос',
     fxRate: 'Курс, ¥ за $',
     total: 'Итого',
@@ -167,9 +154,7 @@ const LOCALES = {
     month: 'За 30 дней',
     modelsToday: 'Модели · сегодня',
     hintBalance: 'Остаток на счёте DeepSeek',
-    hintToppedUp: 'Осталось от пополнений — это не история платежей',
     hintCost: 'Оценка по прайс-таблице Hermes за этот период',
-    hintModels: 'Токены и стоимость по модели за сегодня',
     settingsCurrency: 'Валюта для стоимости',
     settingsSecondary: 'Справочная валюта',
     settingsNote: 'Стоимость Hermes считает в долларах; остальные валюты — по курсу на сегодня. Баланс всегда в валюте счёта.',
@@ -203,10 +188,7 @@ const LOCALES = {
   uk: {
     title: 'DeepSeek',
     balance: 'Баланс',
-    toppedUp: 'Поповнено',
     granted: 'Грант',
-    toppedUp30d: 'За 30 днів',
-    topupSince: date => `облік з ${date}`,
     perCall: 'За запит',
     fxRate: 'Курс, ¥ за $',
     total: 'Разом',
@@ -214,9 +196,7 @@ const LOCALES = {
     month: 'За 30 днів',
     modelsToday: 'Моделі · сьогодні',
     hintBalance: 'Залишок на рахунку DeepSeek',
-    hintToppedUp: 'Залишилось від поповнень — це не історія платежів',
     hintCost: 'Оцінка за прайс-таблицею Hermes за цей період',
-    hintModels: 'Токени й вартість за моделлю, сьогодні',
     settingsCurrency: 'Валюта для вартості',
     settingsSecondary: 'Довідкова валюта',
     settingsNote: 'Вартість Hermes рахує в доларах; інші валюти — за курсом на сьогодні. Баланс завжди у валюті рахунку.',
@@ -250,10 +230,7 @@ const LOCALES = {
   es: {
     title: 'DeepSeek',
     balance: 'Saldo',
-    toppedUp: 'Recargado',
     granted: 'Bonificado',
-    toppedUp30d: 'Últimos 30 días',
-    topupSince: date => `registro desde ${date}`,
     perCall: 'Por petición',
     fxRate: 'Tipo, ¥ por $',
     total: 'Total',
@@ -261,9 +238,7 @@ const LOCALES = {
     month: 'Últimos 30 días',
     modelsToday: 'Modelos · hoy',
     hintBalance: 'Saldo restante en la cuenta DeepSeek',
-    hintToppedUp: 'Lo que queda de las recargas — no es un historial',
     hintCost: 'Estimado con la tabla de precios de Hermes para este periodo',
-    hintModels: 'Tokens y coste por modelo, hoy',
     settingsCurrency: 'Moneda de los costes',
     settingsSecondary: 'Moneda de referencia',
     settingsNote: 'Hermes calcula los costes en USD; las demás monedas usan el tipo de cambio diario. El saldo siempre en la moneda de la cuenta.',
@@ -297,10 +272,7 @@ const LOCALES = {
   de: {
     title: 'DeepSeek',
     balance: 'Guthaben',
-    toppedUp: 'Aufgeladen',
     granted: 'Gutschrift',
-    toppedUp30d: 'Letzte 30 Tage',
-    topupSince: date => `erfasst seit ${date}`,
     perCall: 'Pro Anfrage',
     fxRate: 'Kurs, ¥ je $',
     total: 'Gesamt',
@@ -308,9 +280,7 @@ const LOCALES = {
     month: 'Letzte 30 Tage',
     modelsToday: 'Modelle · heute',
     hintBalance: 'Restguthaben auf dem DeepSeek-Konto',
-    hintToppedUp: 'Was von Aufladungen übrig ist — keine Zahlungshistorie',
     hintCost: 'Geschätzt mit der Hermes-Preistabelle für diesen Zeitraum',
-    hintModels: 'Tokens und Kosten je Modell, heute',
     settingsCurrency: 'Währung für Kosten',
     settingsSecondary: 'Referenzwährung',
     settingsNote: 'Hermes rechnet Kosten in USD; andere Währungen nutzen den Tageskurs. Das Guthaben bleibt in der Kontowährung.',
@@ -344,10 +314,7 @@ const LOCALES = {
   fr: {
     title: 'DeepSeek',
     balance: 'Solde',
-    toppedUp: 'Rechargé',
     granted: 'Offert',
-    toppedUp30d: '30 derniers jours',
-    topupSince: date => `suivi depuis ${date}`,
     perCall: 'Par requête',
     fxRate: 'Taux, ¥ par $',
     total: 'Total',
@@ -355,9 +322,7 @@ const LOCALES = {
     month: '30 derniers jours',
     modelsToday: 'Modèles · aujourd’hui',
     hintBalance: 'Solde restant sur le compte DeepSeek',
-    hintToppedUp: 'Ce qui reste des recharges — pas un historique',
     hintCost: 'Estimé avec la grille tarifaire Hermes pour cette période',
-    hintModels: 'Tokens et coût par modèle, aujourd’hui',
     settingsCurrency: 'Devise des coûts',
     settingsSecondary: 'Devise de référence',
     settingsNote: 'Hermes calcule les coûts en USD ; les autres devises utilisent le taux du jour. Le solde reste dans la devise du compte.',
@@ -391,10 +356,7 @@ const LOCALES = {
   zh: {
     title: 'DeepSeek',
     balance: '余额',
-    toppedUp: '已充值',
     granted: '赠送',
-    toppedUp30d: '近 30 天',
-    topupSince: date => `自 ${date} 起记录`,
     perCall: '每次请求',
     fxRate: '汇率 ¥/$',
     total: '合计',
@@ -402,9 +364,7 @@ const LOCALES = {
     month: '近 30 天',
     modelsToday: '模型 · 今日',
     hintBalance: 'DeepSeek 账户的剩余余额',
-    hintToppedUp: '充值剩余额，不是充值记录',
     hintCost: '按 Hermes 价格表估算的本期费用',
-    hintModels: '今日各模型的 token 与费用',
     settingsCurrency: '费用显示币种',
     settingsSecondary: '参考币种',
     settingsNote: 'Hermes 以美元计算费用；其他币种按当日汇率换算。余额始终使用账户币种。',
@@ -438,10 +398,7 @@ const LOCALES = {
   ja: {
     title: 'DeepSeek',
     balance: '残高',
-    toppedUp: 'チャージ済み',
     granted: '付与',
-    toppedUp30d: '過去30日',
-    topupSince: date => `${date} から記録`,
     perCall: '1リクエスト',
     fxRate: 'レート ¥/$',
     total: '合計',
@@ -449,9 +406,7 @@ const LOCALES = {
     month: '過去30日',
     modelsToday: 'モデル · 本日',
     hintBalance: 'DeepSeek アカウントの残高',
-    hintToppedUp: 'チャージ残額（入金履歴ではありません）',
     hintCost: 'Hermes の価格表によるこの期間の推定額',
-    hintModels: '本日のモデル別トークンと費用',
     settingsCurrency: '費用の通貨',
     settingsSecondary: '参考通貨',
     settingsNote: 'Hermes は費用を USD で計算します。他の通貨は当日のレートで換算。残高は常に口座通貨です。',
@@ -567,50 +522,6 @@ function costTone(usd) {
   if (usd <= CALL_CHEAP_USD) return 'cheap'
   if (usd <= CALL_PRICEY_USD) return 'mid'
   return 'pricey'
-}
-
-// DeepSeek reports only the remaining balance, so top-ups are read from growth.
-function readLedger() {
-  try {
-    const rows = api?.storage?.get(TOPUP_KEY, [])
-    return Array.isArray(rows) ? rows.filter(row => row && Number.isFinite(Number(row.total))) : []
-  } catch {
-    return []
-  }
-}
-
-function recordLedger(info) {
-  const total = Number(info?.total)
-  if (!api?.storage || !Number.isFinite(total)) return
-  const rows = readLedger()
-  const now = Date.now()
-  const last = rows[rows.length - 1]
-  if (last && Number(last.total) === total) return
-  rows.push({ ts: now, total, currency: String(info?.currency || '') })
-  const keepFrom = now - TOPUP_KEEP_MS
-  api.storage.set(TOPUP_KEY, rows.filter(row => Number(row.ts) >= keepFrom).slice(-600))
-}
-
-function topUpSummary() {
-  const rows = readLedger()
-  if (rows.length < 2) return null
-  const since = Number(rows[0].ts)
-  const cutoff = Date.now() - TOPUP_DAYS * 86400000
-  let added = 0
-  for (let i = 1; i < rows.length; i += 1) {
-    if (Number(rows[i].ts) < cutoff) continue
-    const delta = Number(rows[i].total) - Number(rows[i - 1].total)
-    if (delta > 0) added += delta
-  }
-  return { added, since, currency: rows[rows.length - 1].currency, covered: Date.now() - since >= TOPUP_DAYS * 86400000 }
-}
-
-function formatDay(seconds) {
-  try {
-    return new Date(Number(seconds) * 1000).toLocaleDateString([], { day: '2-digit', month: '2-digit' })
-  } catch {
-    return '—'
-  }
 }
 
 function formatTokens(count) {
@@ -735,15 +646,10 @@ function Panel({ data, error, fetchedAt, sessionUsage }) {
     } else {
       rows.push(jsx(Labelled, { label: t('balance'), value: formatMoney(info.total, info.currency), strong: true, hint: t('hintBalance') }))
     }
-    rows.push(jsx(Labelled, { label: t('toppedUp'), value: formatMoney(info.topped_up, info.currency), hint: t('hintToppedUp') }))
-    const topUps = topUpSummary()
-    if (topUps) {
-      rows.push(jsx(Labelled, {
-        label: topUps.covered ? t('toppedUp30d') : t('topupSince', formatDay(topUps.since / 1000)),
-        value: formatMoney(topUps.added, topUps.currency || info.currency)
-      }))
+    // DeepSeek reports only balances, so "granted" is shown only when it actually exists.
+    if (Number(info.granted) > 0) {
+      rows.push(jsx(Labelled, { label: t('granted'), value: formatMoney(info.granted, info.currency) }))
     }
-    rows.push(jsx(Labelled, { label: t('granted'), value: formatMoney(info.granted, info.currency) }))
   } else {
     rows.push(jsx(Labelled, { label: t('balance'), value: '—', strong: true }))
   }
@@ -775,6 +681,19 @@ function Panel({ data, error, fetchedAt, sessionUsage }) {
       ? jsx('div', { className: 'dsm-caption-inline', children: t('ctxRange', formatTokens(contextUsed), formatTokens(contextMax)) })
       : null
   ] }))
+
+  // ── which model is doing the work (today) ─────────────────────────
+  if (usage?.models?.length) {
+    rows.push(jsx('div', { className: 'dsm-caption-inline', children: t('modelsToday') }))
+    rows.push(jsxs('div', { className: 'dsm-group', children: usage.models.slice(0, 6).map(model =>
+      jsx(Labelled, {
+        label: model.model,
+        value: formatTokens(model.input + model.output) + ' · ' + money(model.cost_usd),
+        hint: t('inOut') + ': ' + formatTokens(model.input) + ' / ' + formatTokens(model.output)
+          + ' · ' + t('calls') + ': ' + (model.calls || 0)
+      }, model.model)
+    ) }))
+  }
 
   if (today) {
     rows.push(jsxs('div', { className: 'dsm-group', children: [
@@ -815,17 +734,6 @@ function Panel({ data, error, fetchedAt, sessionUsage }) {
         ? jsx(Labelled, { label: t('cost'), value: money(sessionUsage.cost_usd) })
         : null
     ] }))
-  }
-
-  if (usage?.models?.length) {
-    rows.push(jsx('div', { className: 'dsm-caption-inline', children: t('modelsToday') }))
-    rows.push(jsxs('div', { className: 'dsm-group', children: usage.models.slice(0, 4).map(model =>
-      jsx(Labelled, {
-        label: model.model,
-        value: formatTokens(model.input + model.output) + ' · ' + money(model.cost_usd),
-        hint: t('hintModels')
-      }, model.model)
-    ) }))
   }
 
   if (error) rows.push(jsx('div', { className: 'dsm-error', children: String(error.message || error) }))
@@ -881,10 +789,6 @@ function Meter() {
     : info
       ? t('tip', formatMoney(info.total, info.currency), formatTokens(today?.total), pctLabel)
       : t('loading')
-
-  useEffect(() => {
-    recordLedger(pickBalance(data?.balance))
-  }, [data])
 
   useEffect(() => {
     if (!open) return undefined

@@ -28,7 +28,7 @@ Costs are Hermes' own estimate from its price table, computed in **USD**. The pa
 Two things about that panel are worth knowing:
 
 - **The chip dot is the price of one request today** — green at or below `$0.001`, amber up to `$0.003`, red above. The same band is shown as a coloured pill on the `Per request` row.
-- **`Topped up` is not a history.** The API reports only what is still on the balance, split into paid and granted, so that row falls together with the balance. The `Last 30 days` row is the plugin's own ledger: it snapshots the balance in its plugin storage and adds up the growth, so it starts at zero and becomes a real 30-day figure as it collects data (until then the row reads `tracking since DD.MM`).
+- **Only balances are shown.** DeepSeek's API reports what is *left* on the account (paid and granted), never what was paid in, so the panel shows the balance and nothing invented — `Granted` appears only when it is non-zero.
 
 ## Install
 
