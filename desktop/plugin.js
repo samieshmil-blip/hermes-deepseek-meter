@@ -102,6 +102,7 @@ const LOCALES = {
     perCall: 'Per request',
     fxRate: 'Rate, ¥ per $',
     total: 'Total',
+    fxRateRub: 'Rate, ₽ per ¥',
     updated: 'Updated',
     account: 'Account',
     unavailable: 'unavailable',
@@ -139,6 +140,7 @@ const LOCALES = {
     perCall: 'За запрос',
     fxRate: 'Курс, ¥ за $',
     total: 'Итого',
+    fxRateRub: 'Курс, ₽ за ¥',
     updated: 'Обновлено',
     account: 'Аккаунт',
     unavailable: 'недоступен',
@@ -176,6 +178,7 @@ const LOCALES = {
     perCall: 'За запит',
     fxRate: 'Курс, ¥ за $',
     total: 'Разом',
+    fxRateRub: 'Курс, ₽ за ¥',
     updated: 'Оновлено',
     account: 'Обліковий запис',
     unavailable: 'недоступний',
@@ -213,6 +216,7 @@ const LOCALES = {
     perCall: 'Por petición',
     fxRate: 'Tipo, ¥ por $',
     total: 'Total',
+    fxRateRub: 'Tipo, ₽ por ¥',
     updated: 'Actualizado',
     account: 'Cuenta',
     unavailable: 'no disponible',
@@ -250,6 +254,7 @@ const LOCALES = {
     perCall: 'Pro Anfrage',
     fxRate: 'Kurs, ¥ je $',
     total: 'Gesamt',
+    fxRateRub: 'Kurs, ₽ je ¥',
     updated: 'Aktualisiert',
     account: 'Konto',
     unavailable: 'nicht verfügbar',
@@ -287,6 +292,7 @@ const LOCALES = {
     perCall: 'Par requête',
     fxRate: 'Taux, ¥ par $',
     total: 'Total',
+    fxRateRub: 'Taux, ₽ par ¥',
     updated: 'Actualisé',
     account: 'Compte',
     unavailable: 'indisponible',
@@ -324,6 +330,7 @@ const LOCALES = {
     perCall: '每次请求',
     fxRate: '汇率 ¥/$',
     total: '合计',
+    fxRateRub: '汇率 ₽/¥',
     updated: '更新于',
     account: '账户',
     unavailable: '不可用',
@@ -361,6 +368,7 @@ const LOCALES = {
     perCall: '1リクエスト',
     fxRate: 'レート ¥/$',
     total: '合計',
+    fxRateRub: 'レート ₽/¥',
     updated: '更新',
     account: 'アカウント',
     unavailable: '利用不可',
@@ -407,16 +415,26 @@ function formatUsd(value, digits = 4) {
   return '$' + amount.toFixed(digits)
 }
 
+function formatRub(value) {
+  const amount = Number(value)
+  if (!Number.isFinite(amount)) return '—'
+  return Math.round(amount).toLocaleString('ru-RU') + ' ₽'
+}
+
 // The cost table is USD; the DeepSeek balance is CNY. Both, at the daily rate the
-// backend fetched, so neither side lies. Without a rate the USD figure stands alone.
-function formatBoth(usd, rate) {
+// backend fetched, so neither side lies. A ruble reader gets a third figure, derived
+// from the same feed. Without a rate the USD figure stands alone.
+function formatBoth(usd, rate, cnyRub) {
   const amount = Number(usd)
   if (!Number.isFinite(amount)) return '—'
   const dollars = formatUsd(amount, amount >= 1 ? 2 : 4)
   const fx = Number(rate)
   if (!Number.isFinite(fx) || fx <= 0) return dollars
   const yuan = amount * fx
-  return dollars + ' ≈ ¥' + yuan.toFixed(yuan >= 100 ? 0 : yuan >= 10 ? 1 : 2)
+  const shown = dollars + ' ≈ ¥' + yuan.toFixed(yuan >= 100 ? 0 : yuan >= 10 ? 1 : 2)
+  const rub = Number(cnyRub)
+  if (!Number.isFinite(rub) || rub <= 0) return shown
+  return shown + ' ≈ ' + formatRub(yuan * rub)
 }
 
 // Both funded blocks in one number, in CNY. An unknown currency stays uncombined
@@ -582,6 +600,8 @@ function Panel({ data, error, fetchedAt, sessionUsage }) {
   const info = funds[0] || pickBalance(balance)
   const fx = data?.fx
   const rate = Number(fx?.rate) > 0 ? Number(fx.rate) : null
+  const rubRate = Number(fx?.cny_rub) > 0 ? Number(fx.cny_rub) : null
+  const money = usd => formatBoth(usd, rate, rubRate)
   const today = usage?.today
   const week = usage?.last_7d
   const all = usage?.all_time
@@ -620,6 +640,7 @@ function Panel({ data, error, fetchedAt, sessionUsage }) {
     label: t('fxRate'),
     value: rate ? rate.toFixed(4) + (fx?.updated_at ? ' · ' + formatDay(fx.updated_at) : '') : '—'
   }))
+  rows.push(jsx(Labelled, { label: t('fxRateRub'), value: rubRate ? rubRate.toFixed(3) : '—' }))
   if (balance?.is_available === false) {
     rows.push(jsx(Labelled, { label: t('account'), value: t('unavailable') }))
   }
@@ -648,7 +669,7 @@ function Panel({ data, error, fetchedAt, sessionUsage }) {
       jsx(Labelled, { label: t('today'), value: t('tokens', formatTokens(today.total)), strong: true }),
       jsx(Labelled, { label: t('inOut'), value: formatTokens(today.input) + ' / ' + formatTokens(today.output) }),
       today.cached ? jsx(Labelled, { label: t('fromCache'), value: formatTokens(today.cached) }) : null,
-      jsx(Labelled, { label: t('cost'), value: formatBoth(today.cost_usd, rate) }),
+      jsx(Labelled, { label: t('cost'), value: money(today.cost_usd) }),
       jsx(PerCallRow, { label: t('perCall'), usd: perCallUsd(today) }),
       jsx(Labelled, { label: t('calls'), value: t('callsLine', String(today.calls || 0), String(today.sessions || 0)) })
     ] }))
@@ -658,11 +679,11 @@ function Panel({ data, error, fetchedAt, sessionUsage }) {
     rows.push(jsxs('div', { className: 'dsm-group', children: [
       jsx(Labelled, {
         label: t('week'),
-        value: week ? formatTokens(week.total) + ' · ' + formatBoth(week.cost_usd, rate) : '—'
+        value: week ? formatTokens(week.total) + ' · ' + money(week.cost_usd) : '—'
       }),
       jsx(Labelled, {
         label: t('allTime'),
-        value: all ? formatTokens(all.total) + ' · ' + formatBoth(all.cost_usd, rate) : '—'
+        value: all ? formatTokens(all.total) + ' · ' + money(all.cost_usd) : '—'
       }),
       jsx(PerCallRow, { label: t('perCall'), usd: perCallUsd(week) })
     ] }))
@@ -673,7 +694,7 @@ function Panel({ data, error, fetchedAt, sessionUsage }) {
       jsx(Labelled, { label: t('session'), value: t('tokens', formatTokens(sessionUsage.total)), strong: true }),
       jsx(Labelled, { label: t('inOut'), value: formatTokens(sessionUsage.input) + ' / ' + formatTokens(sessionUsage.output) }),
       sessionUsage.cost_usd
-        ? jsx(Labelled, { label: t('cost'), value: formatBoth(sessionUsage.cost_usd, rate) })
+        ? jsx(Labelled, { label: t('cost'), value: money(sessionUsage.cost_usd) })
         : null
     ] }))
   }

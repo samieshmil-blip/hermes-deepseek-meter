@@ -100,12 +100,16 @@ def _fx_rate() -> Dict[str, Any]:
     try:
         with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT) as response:
             payload = json.loads(response.read().decode("utf-8", "replace"))
-        rate = float((payload.get("rates") or {}).get("CNY") or 0)
-        if payload.get("result") != "success" or rate <= 0:
+        rates = payload.get("rates") or {}
+        cny = float(rates.get("CNY") or 0)
+        rub = float(rates.get("RUB") or 0)
+        if payload.get("result") != "success" or cny <= 0:
             raise ValueError("rate feed returned no CNY rate")
         data: Dict[str, Any] = {
             "pair": "USD/CNY",
-            "rate": round(rate, 4),
+            "rate": round(cny, 4),
+            # CNY→RUB is derived from the same USD-based table, so a RUB reader needs no second call.
+            "cny_rub": round(rub / cny, 4) if rub > 0 else None,
             "updated_at": payload.get("time_last_update_unix"),
             "source": "open.er-api.com",
             "ok": True,
