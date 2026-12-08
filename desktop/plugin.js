@@ -121,7 +121,7 @@ const LOCALES = {
     peakPeak: 'peak ×2',
     peakOff: 'off-peak',
     hintPeak: 'DeepSeek doubles prices in 01:00–04:00 and 06:00–10:00 UTC, Mon–Fri',
-    costNote: 'Cost is a Hermes estimate (off-peak, this app only): DeepSeek Harness and other clients are not counted — the real spend is in the DeepSeek console.',
+    costNote: 'Cost is a lifetime Hermes estimate (off-peak, this app only): Hermes keeps no per-day totals, and other clients (DeepSeek Harness) are not counted — the real spend is in the DeepSeek console.',
     updated: 'Updated',
     account: 'Account',
     unavailable: 'unavailable',
@@ -169,7 +169,7 @@ const LOCALES = {
     peakPeak: 'пик ×2',
     peakOff: 'off-peak',
     hintPeak: 'DeepSeek удваивает цену в 01:00–04:00 и 06:00–10:00 UTC, Пн–Пт',
-    costNote: 'Стоимость — оценка Hermes (off-peak, только это приложение): запросы DeepSeek Harness и других клиентов не учтены — точный расход в кабинете DeepSeek.',
+    costNote: 'Стоимость — оценка Hermes за всё время (off-peak, только это приложение): посуточных данных у Hermes нет, а другие клиенты (DeepSeek Harness) не учтены — точный расход в кабинете DeepSeek.',
     updated: 'Обновлено',
     account: 'Аккаунт',
     unavailable: 'недоступен',
@@ -217,7 +217,7 @@ const LOCALES = {
     peakPeak: 'пік ×2',
     peakOff: 'off-peak',
     hintPeak: 'DeepSeek подвоює ціну в 01:00–04:00 і 06:00–10:00 UTC, Пн–Пт',
-    costNote: 'Вартість — оцінка Hermes (off-peak, лише цей застосунок): запити DeepSeek Harness та інших клієнтів не враховані — точна витрата в кабінеті DeepSeek.',
+    costNote: 'Вартість — оцінка Hermes за весь час (off-peak, лише цей застосунок): подобових даних Hermes не має, інші клієнти (DeepSeek Harness) не враховані — точна витрата в кабінеті DeepSeek.',
     updated: 'Оновлено',
     account: 'Обліковий запис',
     unavailable: 'недоступний',
@@ -265,7 +265,7 @@ const LOCALES = {
     peakPeak: 'pico ×2',
     peakOff: 'valle',
     hintPeak: 'DeepSeek duplica el precio 01:00–04:00 y 06:00–10:00 UTC, lun–vie',
-    costNote: 'El coste es una estimación de Hermes (horas valle, solo esta app): DeepSeek Harness y otros clientes no se cuentan — el gasto real está en la consola de DeepSeek.',
+    costNote: 'El coste es una estimación de Hermes de por vida (horas valle, solo esta app): Hermes no guarda totales por día y otros clientes (DeepSeek Harness) no cuentan — el gasto real está en la consola de DeepSeek.',
     updated: 'Actualizado',
     account: 'Cuenta',
     unavailable: 'no disponible',
@@ -313,7 +313,7 @@ const LOCALES = {
     peakPeak: 'Peak ×2',
     peakOff: 'Off-Peak',
     hintPeak: 'DeepSeek verdoppelt den Preis 01:00–04:00 und 06:00–10:00 UTC, Mo–Fr',
-    costNote: 'Kosten sind eine Hermes-Schätzung (Off-Peak, nur diese App): DeepSeek Harness und andere Clients zählen nicht — der echte Verbrauch steht in der DeepSeek-Konsole.',
+    costNote: 'Kosten sind eine Hermes-Schätzung über die Gesamtlaufzeit (Off-Peak, nur diese App): Hermes kennt keine Tagessummen, andere Clients (DeepSeek Harness) zählen nicht — der echte Verbrauch steht in der DeepSeek-Konsole.',
     updated: 'Aktualisiert',
     account: 'Konto',
     unavailable: 'nicht verfügbar',
@@ -361,7 +361,7 @@ const LOCALES = {
     peakPeak: 'pic ×2',
     peakOff: 'heures creuses',
     hintPeak: 'DeepSeek double le prix 01:00–04:00 et 06:00–10:00 UTC, lun–ven',
-    costNote: 'Le coût est une estimation Hermes (heures creuses, cette app uniquement) : DeepSeek Harness et les autres clients ne sont pas comptés — la dépense réelle est dans la console DeepSeek.',
+    costNote: 'Le coût est une estimation Hermes sur toute la période (heures creuses, cette app uniquement) : Hermes ne garde pas de totaux par jour et les autres clients (DeepSeek Harness) ne sont pas comptés — la dépense réelle est dans la console DeepSeek.',
     updated: 'Actualisé',
     account: 'Compte',
     unavailable: 'indisponible',
@@ -409,7 +409,7 @@ const LOCALES = {
     peakPeak: '高峰 ×2',
     peakOff: '低谷',
     hintPeak: 'DeepSeek 在 UTC 01:00–04:00 与 06:00–10:00（周一至周五）价格翻倍',
-    costNote: '费用为 Hermes 估算（低谷价，仅限本应用）：DeepSeek Harness 及其他客户端未计入——实际支出请见 DeepSeek 控制台。',
+    costNote: '费用为 Hermes 的累计估算（低谷价，仅限本应用）：Hermes 没有按日汇总，其他客户端（DeepSeek Harness）未计入——实际支出请见 DeepSeek 控制台。',
     updated: '更新于',
     account: '账户',
     unavailable: '不可用',
@@ -457,7 +457,7 @@ const LOCALES = {
     peakPeak: 'ピーク ×2',
     peakOff: 'オフピーク',
     hintPeak: 'DeepSeek は UTC 01:00–04:00 と 06:00–10:00（月〜金）で 2 倍',
-    costNote: '費用は Hermes の推定値です（オフピーク、このアプリのみ）。DeepSeek Harness など他のクライアントは含まれません。実際の支出は DeepSeek コンソールで確認してください。',
+    costNote: '費用は Hermes の累計推定値です（オフピーク、このアプリのみ）。Hermes に日別の集計はなく、他のクライアント（DeepSeek Harness）も含まれません。実際の支出は DeepSeek コンソールで確認してください。',
     updated: '更新',
     account: 'アカウント',
     unavailable: '利用不可',
@@ -762,8 +762,6 @@ function Panel({ data, error, fetchedAt, sessionUsage }) {
       jsx(Labelled, { label: t('today'), value: t('tokens', formatTokens(today.total)), strong: true }),
       jsx(Labelled, { label: t('inOut'), value: formatTokens(today.input) + ' / ' + formatTokens(today.output) }),
       today.cached ? jsx(Labelled, { label: t('fromCache'), value: formatTokens(today.cached) }) : null,
-      jsx(Labelled, { label: t('cost'), value: money(today.cost_usd), hint: t('today') + ' · ' + t('hintCost') }),
-      jsx(PerCallRow, { label: t('perCall') + ' · ' + t('today'), usd: perCallUsd(today), fx, currency, factor }),
       jsx(Labelled, {
         label: t('calls'),
         value: today.sessions
@@ -777,21 +775,20 @@ function Panel({ data, error, fetchedAt, sessionUsage }) {
     rows.push(jsxs('div', { className: 'dsm-group', children: [
       jsx(Labelled, {
         label: t('week'),
-        value: week ? formatTokens(week.total) + ' · ' + money(week.cost_usd) : '—',
+        value: week ? formatTokens(week.total) : '—',
         hint: t('week') + ' · ' + t('hintCost')
       }),
-      jsx(PerCallRow, { label: t('perCall') + ' · ' + t('week'), usd: perCallUsd(week), fx, currency, factor }),
       jsx(Labelled, {
         label: t('month'),
-        value: month ? formatTokens(month.total) + ' · ' + money(month.cost_usd) : '—',
+        value: month ? formatTokens(month.total) : '—',
         hint: t('month') + ' · ' + t('hintCost')
       }),
-      jsx(PerCallRow, { label: t('perCall') + ' · ' + t('month'), usd: perCallUsd(month), fx, currency, factor }),
       jsx(Labelled, {
         label: t('allTime'),
-        value: all ? formatTokens(all.total) + ' · ' + money(all.cost_usd) : '—',
+        value: all ? formatTokens(all.total) : '—',
         hint: t('allTime') + ' · ' + t('hintCost')
       }),
+      jsx(Labelled, { label: t('cost'), value: money(all && all.cost_usd), hint: t('hintCost') }),
       jsx(PerCallRow, { label: t('perCall') + ' · ' + t('allTime'), usd: perCallUsd(all), fx, currency, factor })
     ] }))
   }
