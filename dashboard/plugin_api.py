@@ -14,6 +14,9 @@ Read-only by design:
 * **Usage** — ``session_model_usage`` in the local ``state.db``, opened with
   ``mode=ro`` so the gateway keeps its write lock. Only aggregates leave the
   process; no message text is read.
+* **FX rate** — one HTTPS call per day to ``open.er-api.com`` (USD→CNY), cached for
+  24 h, so Hermes' USD cost estimates can be read in the currency a CN account is
+  funded in. Nothing about the account is sent; the request carries no key.
 
 No tools, hooks, middleware or core patching: two GET routes and nothing else.
 """
@@ -34,9 +37,14 @@ router = APIRouter()
 
 BALANCE_URL = "https://api.deepseek.com/user/balance"
 BALANCE_TTL = 20.0
+# Official daily USD→CNY rate, so USD cost estimates can be read in the currency the
+# account is funded in. One request per 24 h; the feed updates once a day itself.
+FX_URL = "https://open.er-api.com/v6/latest/USD"
+FX_TTL = 24 * 3600.0
 HTTP_TIMEOUT = 8.0
 
 _cache: Dict[str, Any] = {"at": 0.0, "data": None}
+_fx_cache: Dict[str, Any] = {"at": 0.0, "data": None}
 
 
 # --------------------------------------------------------------------------- paths
@@ -71,6 +79,48 @@ def _api_key() -> Optional[str]:
         return None
     value = (value or "").strip()
     return value or None
+
+
+# ------------------------------------------------------------------------------ fx
+
+
+def _fx_rate() -> Dict[str, Any]:
+    """USD→CNY from a free daily feed, cached for 24 h.
+
+    Hermes' price table is USD while a CN DeepSeek account is funded in CNY, so the
+    panel needs a rate to state one cost in the currency the user actually pays.
+    One request per day; on failure the last good rate is served and marked stale.
+    """
+    now = time.time()
+    cached = _fx_cache.get("data")
+    if cached and now - float(_fx_cache.get("at") or 0.0) < FX_TTL:
+        return cached  # type: ignore[return-value]
+
+    request = urllib.request.Request(FX_URL, headers={"Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT) as response:
+            payload = json.loads(response.read().decode("utf-8", "replace"))
+        rate = float((payload.get("rates") or {}).get("CNY") or 0)
+        if payload.get("result") != "success" or rate <= 0:
+            raise ValueError("rate feed returned no CNY rate")
+        data: Dict[str, Any] = {
+            "pair": "USD/CNY",
+            "rate": round(rate, 4),
+            "updated_at": payload.get("time_last_update_unix"),
+            "source": "open.er-api.com",
+            "ok": True,
+        }
+    except Exception as exc:  # noqa: BLE001 — a missing rate is a readout, not a crash
+        message = f"{type(exc).__name__}: {exc}"
+        if cached:
+            stale = dict(cached)  # type: ignore[arg-type]
+            stale["stale"] = True
+            stale["error"] = message
+            return stale
+        return {"pair": "USD/CNY", "rate": None, "updated_at": None, "source": FX_URL, "ok": False, "error": message}
+
+    _fx_cache.update({"at": now, "data": data})
+    return data
 
 
 # ------------------------------------------------------------------------- balance
@@ -236,6 +286,7 @@ async def stats(force: int = 0) -> Dict[str, Any]:
         "balance": _balance_cached(bool(force)),
         "usage": _usage(),
         "compression": _compression_settings(),
+        "fx": _fx_rate(),
         "generated_at": time.time(),
     }
 

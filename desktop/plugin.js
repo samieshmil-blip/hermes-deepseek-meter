@@ -16,8 +16,7 @@ const ID = 'deepseek-meter'
 const REFRESH_MS = 20000
 
 // DeepSeek bills CN accounts in CNY, while Hermes' price table (the source of
-// `cost_usd`) is USD. One rate, stated in the panel, keeps the two comparable.
-const FX_USD_CNY = 7.1
+// `cost_usd`) is USD. The rate comes from the backend once a day — never hardcoded.
 // Per-request cost bands in USD: below CHEAP is a light call, above PRICEY a heavy one.
 const CALL_CHEAP_USD = 0.001
 const CALL_PRICEY_USD = 0.003
@@ -102,6 +101,7 @@ const LOCALES = {
     topupSince: date => `tracking since ${date}`,
     perCall: 'Per request',
     fxRate: 'Rate, ¥ per $',
+    total: 'Total',
     updated: 'Updated',
     account: 'Account',
     unavailable: 'unavailable',
@@ -138,6 +138,7 @@ const LOCALES = {
     topupSince: date => `учёт с ${date}`,
     perCall: 'За запрос',
     fxRate: 'Курс, ¥ за $',
+    total: 'Итого',
     updated: 'Обновлено',
     account: 'Аккаунт',
     unavailable: 'недоступен',
@@ -174,6 +175,7 @@ const LOCALES = {
     topupSince: date => `облік з ${date}`,
     perCall: 'За запит',
     fxRate: 'Курс, ¥ за $',
+    total: 'Разом',
     updated: 'Оновлено',
     account: 'Обліковий запис',
     unavailable: 'недоступний',
@@ -210,6 +212,7 @@ const LOCALES = {
     topupSince: date => `registro desde ${date}`,
     perCall: 'Por petición',
     fxRate: 'Tipo, ¥ por $',
+    total: 'Total',
     updated: 'Actualizado',
     account: 'Cuenta',
     unavailable: 'no disponible',
@@ -246,6 +249,7 @@ const LOCALES = {
     topupSince: date => `erfasst seit ${date}`,
     perCall: 'Pro Anfrage',
     fxRate: 'Kurs, ¥ je $',
+    total: 'Gesamt',
     updated: 'Aktualisiert',
     account: 'Konto',
     unavailable: 'nicht verfügbar',
@@ -282,6 +286,7 @@ const LOCALES = {
     topupSince: date => `suivi depuis ${date}`,
     perCall: 'Par requête',
     fxRate: 'Taux, ¥ par $',
+    total: 'Total',
     updated: 'Actualisé',
     account: 'Compte',
     unavailable: 'indisponible',
@@ -318,6 +323,7 @@ const LOCALES = {
     topupSince: date => `自 ${date} 起记录`,
     perCall: '每次请求',
     fxRate: '汇率 ¥/$',
+    total: '合计',
     updated: '更新于',
     account: '账户',
     unavailable: '不可用',
@@ -354,6 +360,7 @@ const LOCALES = {
     topupSince: date => `${date} から記録`,
     perCall: '1リクエスト',
     fxRate: 'レート ¥/$',
+    total: '合計',
     updated: '更新',
     account: 'アカウント',
     unavailable: '利用不可',
@@ -400,13 +407,29 @@ function formatUsd(value, digits = 4) {
   return '$' + amount.toFixed(digits)
 }
 
-// The cost table is USD; the DeepSeek balance is CNY. Both, so neither side lies.
-function formatBoth(usd) {
+// The cost table is USD; the DeepSeek balance is CNY. Both, at the daily rate the
+// backend fetched, so neither side lies. Without a rate the USD figure stands alone.
+function formatBoth(usd, rate) {
   const amount = Number(usd)
   if (!Number.isFinite(amount)) return '—'
   const dollars = formatUsd(amount, amount >= 1 ? 2 : 4)
-  const yuan = amount * FX_USD_CNY
+  const fx = Number(rate)
+  if (!Number.isFinite(fx) || fx <= 0) return dollars
+  const yuan = amount * fx
   return dollars + ' ≈ ¥' + yuan.toFixed(yuan >= 100 ? 0 : yuan >= 10 ? 1 : 2)
+}
+
+// Both funded blocks in one number, in CNY. An unknown currency stays uncombined
+// rather than silently dropping a balance out of the total.
+function combinedCny(funds, rate) {
+  let yuan = 0
+  for (const row of funds) {
+    const amount = Number(row.total) || 0
+    if (row.currency === 'CNY') yuan += amount
+    else if (row.currency === 'USD' && rate) yuan += amount * rate
+    else return null
+  }
+  return yuan
 }
 
 function perCallUsd(bucket) {
@@ -555,7 +578,10 @@ function Panel({ data, error, fetchedAt, sessionUsage }) {
   const t = usePluginI18n(ID)
   const balance = data?.balance
   const usage = data?.usage
-  const info = pickBalance(balance)
+  const funds = (Array.isArray(balance?.infos) ? balance.infos : []).filter(row => Number(row.total) > 0)
+  const info = funds[0] || pickBalance(balance)
+  const fx = data?.fx
+  const rate = Number(fx?.rate) > 0 ? Number(fx.rate) : null
   const today = usage?.today
   const week = usage?.last_7d
   const all = usage?.all_time
@@ -564,7 +590,19 @@ function Panel({ data, error, fetchedAt, sessionUsage }) {
   const rows = []
 
   if (info) {
-    rows.push(jsx(Labelled, { label: t('balance'), value: formatMoney(info.total, info.currency), strong: true }))
+    if (funds.length > 1) {
+      funds.forEach(row => rows.push(jsx(Labelled, {
+        label: t('balance') + ' ' + row.currency,
+        value: formatMoney(row.total, row.currency),
+        strong: true
+      }, row.currency)))
+      const combined = combinedCny(funds, rate)
+      if (combined != null) {
+        rows.push(jsx(Labelled, { label: t('total'), value: formatMoney(combined, 'CNY'), strong: true }))
+      }
+    } else {
+      rows.push(jsx(Labelled, { label: t('balance'), value: formatMoney(info.total, info.currency), strong: true }))
+    }
     rows.push(jsx(Labelled, { label: t('toppedUp'), value: formatMoney(info.topped_up, info.currency) }))
     const topUps = topUpSummary()
     if (topUps) {
@@ -578,6 +616,10 @@ function Panel({ data, error, fetchedAt, sessionUsage }) {
     rows.push(jsx(Labelled, { label: t('balance'), value: '—', strong: true }))
   }
   rows.push(jsx(Labelled, { label: t('updated'), value: formatClock(fetchedAt || balance?.fetched_at) }))
+  rows.push(jsx(Labelled, {
+    label: t('fxRate'),
+    value: rate ? rate.toFixed(4) + (fx?.updated_at ? ' · ' + formatDay(fx.updated_at) : '') : '—'
+  }))
   if (balance?.is_available === false) {
     rows.push(jsx(Labelled, { label: t('account'), value: t('unavailable') }))
   }
@@ -606,7 +648,7 @@ function Panel({ data, error, fetchedAt, sessionUsage }) {
       jsx(Labelled, { label: t('today'), value: t('tokens', formatTokens(today.total)), strong: true }),
       jsx(Labelled, { label: t('inOut'), value: formatTokens(today.input) + ' / ' + formatTokens(today.output) }),
       today.cached ? jsx(Labelled, { label: t('fromCache'), value: formatTokens(today.cached) }) : null,
-      jsx(Labelled, { label: t('cost'), value: formatBoth(today.cost_usd) }),
+      jsx(Labelled, { label: t('cost'), value: formatBoth(today.cost_usd, rate) }),
       jsx(PerCallRow, { label: t('perCall'), usd: perCallUsd(today) }),
       jsx(Labelled, { label: t('calls'), value: t('callsLine', String(today.calls || 0), String(today.sessions || 0)) })
     ] }))
@@ -616,14 +658,13 @@ function Panel({ data, error, fetchedAt, sessionUsage }) {
     rows.push(jsxs('div', { className: 'dsm-group', children: [
       jsx(Labelled, {
         label: t('week'),
-        value: week ? formatTokens(week.total) + ' · ' + formatBoth(week.cost_usd) : '—'
+        value: week ? formatTokens(week.total) + ' · ' + formatBoth(week.cost_usd, rate) : '—'
       }),
       jsx(Labelled, {
         label: t('allTime'),
-        value: all ? formatTokens(all.total) + ' · ' + formatBoth(all.cost_usd) : '—'
+        value: all ? formatTokens(all.total) + ' · ' + formatBoth(all.cost_usd, rate) : '—'
       }),
-      jsx(PerCallRow, { label: t('perCall'), usd: perCallUsd(week) }),
-      jsx(Labelled, { label: t('fxRate'), value: FX_USD_CNY.toFixed(2) })
+      jsx(PerCallRow, { label: t('perCall'), usd: perCallUsd(week) })
     ] }))
   }
 
@@ -632,7 +673,7 @@ function Panel({ data, error, fetchedAt, sessionUsage }) {
       jsx(Labelled, { label: t('session'), value: t('tokens', formatTokens(sessionUsage.total)), strong: true }),
       jsx(Labelled, { label: t('inOut'), value: formatTokens(sessionUsage.input) + ' / ' + formatTokens(sessionUsage.output) }),
       sessionUsage.cost_usd
-        ? jsx(Labelled, { label: t('cost'), value: formatBoth(sessionUsage.cost_usd) })
+        ? jsx(Labelled, { label: t('cost'), value: formatBoth(sessionUsage.cost_usd, rate) })
         : null
     ] }))
   }

@@ -23,7 +23,7 @@ The UI follows the app language (your system locale) and falls back to English. 
 | Today / 7 days / all-time tokens and cost | aggregates from `session_model_usage` in the local `state.db` |
 | Per-model split | same table, grouped by model |
 
-Costs are Hermes' own estimate from its price table, computed in **USD**; the panel prints the yuan equivalent at the rate shown under the totals (`FX_USD_CNY` in `desktop/plugin.js`, 7.1 by default). The balance itself is in the account's currency — CNY on CN accounts, and DeepSeek returns USD and CNY blocks, so the chip picks the funded one.
+Costs are Hermes' own estimate from its price table, computed in **USD**. The panel prints the yuan value at a **US-dollar/CNY rate the backend fetches once a day** (`open.er-api.com`, cached 24 h, no key) and names the rate under the totals, so a CNY-funded account reads costs in the currency it actually pays. If the rate feed is unreachable the USD figure stands alone. When DeepSeek reports balances in more than one currency, the panel lists each block and one combined total in CNY.
 
 Two things about that panel are worth knowing:
 
@@ -60,7 +60,7 @@ The desktop half is opt-in, like every plugin-carried UI: enable **DeepSeek Mete
 
 What this plugin touches, in full:
 
-- **Network:** exactly one outbound call — `GET https://api.deepseek.com/user/balance` with `Authorization: Bearer $DEEPSEEK_API_KEY`. Nothing else leaves the machine.
+- **Network:** two outbound calls, nothing else. `GET https://api.deepseek.com/user/balance` with `Authorization: Bearer $DEEPS...EY` (the balance), and `GET https://open.er-api.com/v6/latest/USD` at most once per 24 h for the USD→CNY rate — that one carries no key, cookies or account data, and its response is used only to convert cost estimates for display.
 - **Credentials:** the key is read through Hermes' own profile-scoped route (`agent.secret_scope.get_secret`), never from a file this plugin parses, and is never returned to the desktop renderer or logged. It is not stored, refreshed or transmitted anywhere but the call above.
 - **Local reads:** `$HERMES_HOME/state.db` opened read-only (`mode=ro`), table `session_model_usage` only — token counts, call counts, estimated cost, timestamps, model name. No message text, titles, prompts or tool output are read.
 - **No writes** to Hermes state, no tools, hooks, middleware or core patching: two `GET` routes (`/api/plugins/deepseek-meter/stats`, `/balance`).
