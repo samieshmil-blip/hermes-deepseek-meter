@@ -2,7 +2,7 @@
 
 Status-bar readout for a DeepSeek account: **balance**, **context-window load**, and **today's token/cost totals**, right next to the chat.
 
-The chip reads `● ¥38.67 · 42% · 256k` — balance, context fill, tokens today. Click it for the breakdown: balance (total / topped-up / granted), context fill with a bar, today's spend across every chat and for the open chat only (each with a hover note), input/output/cached tokens, the last 7 days and 30 days, and a per-model split.
+The chip reads `● ¥138.7 · 38% · 300M` — balance, context fill, tokens today. Click it for the breakdown: balance (account currency plus an optional reference currency), context fill with a bar, today's spend across every chat and for the open chat only (each with a hover note), input/output/cached tokens, the last 7 days, 30 days and all time, and a per-model split. The gear in the panel header opens the currency settings.
 
 Listed in the **[Hermes plugin catalog](https://github.com/NousResearch/hermes-agent/tree/main/plugin-catalog)** (community tier, pinned at the reviewed commit) — install by name, or point Hermes at this repository.
 
@@ -20,10 +20,14 @@ The UI follows the app language (your system locale) and falls back to English. 
 |---|---|
 | Balance, topped-up, granted | `GET https://api.deepseek.com/user/balance` (key from Hermes' secret store) |
 | Context load % + bar | the live per-session usage Hermes already streams to the desktop (`host.state.focusedUsage`) |
-| Today / 7 days / all-time tokens and cost | aggregates from `session_model_usage` in the local `state.db` |
-| Per-model split | same table, grouped by model |
+| Today / 7 days / 30 days / all-time tokens and cost | the `API call` lines of `logs/agent.log*`, rolled up per **local** day into `data/calls-ledger.json` |
+| Per-model split | `session_model_usage` in the local `state.db` (lifetime totals per model) |
 
-Costs use **DeepSeek's own yuan price list** (cache hit / miss / output), doubled inside its peak windows and grouped into **Beijing days** — the same arithmetic the console bills by, so today's figure matches the DeepSeek console. Only calls made by Hermes on this machine are counted: another client sharing the key is invisible here and shows up only as a lower balance. The panel prints the numbers in a **main currency chosen in Settings → Plugins** (CNY / USD / RUB, CNY by default) plus an optional **reference currency** (RUB by default, or none), using a **US-dollar/CNY rate the backend fetches once a day** (`open.er-api.com`, cached 24 h, no key; the last snapshot is kept on disk so a Hermes start paints instantly and refreshes in the background). If the rate feed is unreachable only the USD figure is shown. When DeepSeek reports balances in more than one currency, the panel lists each block and one combined total in CNY.
+Costs use **DeepSeek's own yuan price list** (cache hit / miss / output, per 1M tokens), doubled inside its peak windows — `01:00–04:00` and `06:00–10:00 UTC`, Monday to Friday, **except Chinese public holidays** (the 2026 State Council schedule is built in). Days are grouped by **this machine's local midnight**, not the console's Beijing day, and the panel says which date the numbers belong to. Only calls made by Hermes on this machine are counted: another client or another API key on the same account is invisible here and shows up only as a lower balance.
+
+The panel is deliberately honest about that: the footer reads *“An estimate … the exact amount is in the DeepSeek console.”* On a live balance check the daily figure lands within a couple of percent (2.4% over a 75-minute window), and the share of calls it can see is ~94% of the console's request count — the rest are retries and aborted streams Hermes never logs.
+
+The numbers are printed in a **main currency chosen in the panel's gear (or Settings → Plugins)** — CNY / USD / RUB, CNY by default — plus an optional **reference currency** (RUB by default, or none); the balance, the open chat and every period show both. The rate comes from a **US-dollar/CNY feed the backend fetches once a day** (`open.er-api.com`, cached 24 h, no key; the last snapshot stays on disk so a Hermes start paints instantly). If the feed is unreachable only the main figure is shown.
 
 Two things about that panel are worth knowing:
 

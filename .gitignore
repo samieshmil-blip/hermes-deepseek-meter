@@ -7,3 +7,6 @@ Thumbs.db
 .hermes.md
 AGENTS.md
 HANDOFF_*.md
+
+# rendered by docs/render_shots.py
+docs/_*.html
