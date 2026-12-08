@@ -15,6 +15,18 @@ import { jsx, jsxs } from 'react/jsx-runtime'
 const ID = 'deepseek-meter'
 const REFRESH_MS = 20000
 
+// DeepSeek bills CN accounts in CNY, while Hermes' price table (the source of
+// `cost_usd`) is USD. One rate, stated in the panel, keeps the two comparable.
+const FX_USD_CNY = 7.1
+// Per-request cost bands in USD: below CHEAP is a light call, above PRICEY a heavy one.
+const CALL_CHEAP_USD = 0.001
+const CALL_PRICEY_USD = 0.003
+// Top-up ledger: DeepSeek's API reports only what is left, never what was paid in,
+// so the plugin snapshots the balance and reads growth as top-ups.
+const TOPUP_KEY = 'topup-ledger'
+const TOPUP_DAYS = 30
+const TOPUP_KEEP_MS = 90 * 24 * 3600 * 1000
+
 let api = null
 
 // Tailwind does not scan disk plugins: only layout lives here.
@@ -25,11 +37,28 @@ const CSS = `
   transition:background .12s ease,color .12s ease;white-space:nowrap}
 .dsm-chip:hover{background:var(--chrome-action-hover);color:var(--ui-text-primary)}
 .dsm-chip[data-tone=ok] .dsm-dot{background:var(--ui-accent)}
+.dsm-chip[data-tone=cheap] .dsm-dot{background:#3fa45b}
+.dsm-chip[data-tone=mid] .dsm-dot{background:#d9a441}
+.dsm-chip[data-tone=pricey] .dsm-dot{background:#d9534f}
 .dsm-chip[data-tone=stale] .dsm-dot{background:#d9a441}
 .dsm-chip[data-tone=down] .dsm-dot{background:#d9534f}
-.dsm-dot{width:5px;height:5px;border-radius:999px;flex-shrink:0;background:var(--ui-text-quaternary)}
+.dsm-dot{width:6px;height:6px;border-radius:999px;flex-shrink:0;background:var(--ui-text-quaternary)}
+.dsm-chip[data-tone=cheap] .dsm-dot{box-shadow:0 0 0 2px rgba(63,164,91,.22)}
+.dsm-chip[data-tone=mid] .dsm-dot{box-shadow:0 0 0 2px rgba(217,164,65,.22)}
+.dsm-chip[data-tone=pricey] .dsm-dot{box-shadow:0 0 0 2px rgba(217,83,79,.25)}
 .dsm-sep{color:var(--ui-text-quaternary);opacity:.5}
 .dsm-ctx-hot{color:#d9a441;font-weight:600}
+.dsm-tone-cheap{color:#3fa45b}
+.dsm-tone-mid{color:#d9a441}
+.dsm-tone-pricey{color:#d9534f}
+.dsm-pill{display:inline-flex;align-items:center;gap:4px;padding:0 5px;border-radius:6px;font-weight:600;line-height:15px}
+.dsm-pill[data-tone=cheap]{color:#3fa45b;background:rgba(63,164,91,.16)}
+.dsm-pill[data-tone=mid]{color:#d9a441;background:rgba(217,164,65,.16)}
+.dsm-pill[data-tone=pricey]{color:#d9534f;background:rgba(217,83,79,.18)}
+.dsm-cost-dot{width:6px;height:6px;border-radius:999px;flex-shrink:0}
+.dsm-cost-dot[data-tone=cheap]{background:#3fa45b}
+.dsm-cost-dot[data-tone=mid]{background:#d9a441}
+.dsm-cost-dot[data-tone=pricey]{background:#d9534f}
 .dsm-track{position:relative;height:4px;margin:6px 0 5px;border-radius:999px;overflow:hidden;
   background:var(--ui-stroke-secondary)}
 .dsm-fill{display:block;height:100%;border-radius:999px;background:var(--ui-accent);transition:width .25s ease}
@@ -69,6 +98,10 @@ const LOCALES = {
     balance: 'Balance',
     toppedUp: 'Topped up',
     granted: 'Granted',
+    toppedUp30d: 'Last 30 days',
+    topupSince: date => `tracking since ${date}`,
+    perCall: 'Per request',
+    fxRate: 'Rate, ¥ per $',
     updated: 'Updated',
     account: 'Account',
     unavailable: 'unavailable',
@@ -101,6 +134,10 @@ const LOCALES = {
     balance: 'Баланс',
     toppedUp: 'Пополнено',
     granted: 'Грант',
+    toppedUp30d: 'За 30 дней',
+    topupSince: date => `учёт с ${date}`,
+    perCall: 'За запрос',
+    fxRate: 'Курс, ¥ за $',
     updated: 'Обновлено',
     account: 'Аккаунт',
     unavailable: 'недоступен',
@@ -133,6 +170,10 @@ const LOCALES = {
     balance: 'Баланс',
     toppedUp: 'Поповнено',
     granted: 'Грант',
+    toppedUp30d: 'За 30 днів',
+    topupSince: date => `облік з ${date}`,
+    perCall: 'За запит',
+    fxRate: 'Курс, ¥ за $',
     updated: 'Оновлено',
     account: 'Обліковий запис',
     unavailable: 'недоступний',
@@ -165,6 +206,10 @@ const LOCALES = {
     balance: 'Saldo',
     toppedUp: 'Recargado',
     granted: 'Bonificado',
+    toppedUp30d: 'Últimos 30 días',
+    topupSince: date => `registro desde ${date}`,
+    perCall: 'Por petición',
+    fxRate: 'Tipo, ¥ por $',
     updated: 'Actualizado',
     account: 'Cuenta',
     unavailable: 'no disponible',
@@ -197,6 +242,10 @@ const LOCALES = {
     balance: 'Guthaben',
     toppedUp: 'Aufgeladen',
     granted: 'Gutschrift',
+    toppedUp30d: 'Letzte 30 Tage',
+    topupSince: date => `erfasst seit ${date}`,
+    perCall: 'Pro Anfrage',
+    fxRate: 'Kurs, ¥ je $',
     updated: 'Aktualisiert',
     account: 'Konto',
     unavailable: 'nicht verfügbar',
@@ -229,6 +278,10 @@ const LOCALES = {
     balance: 'Solde',
     toppedUp: 'Rechargé',
     granted: 'Offert',
+    toppedUp30d: '30 derniers jours',
+    topupSince: date => `suivi depuis ${date}`,
+    perCall: 'Par requête',
+    fxRate: 'Taux, ¥ par $',
     updated: 'Actualisé',
     account: 'Compte',
     unavailable: 'indisponible',
@@ -261,6 +314,10 @@ const LOCALES = {
     balance: '余额',
     toppedUp: '已充值',
     granted: '赠送',
+    toppedUp30d: '近 30 天',
+    topupSince: date => `自 ${date} 起记录`,
+    perCall: '每次请求',
+    fxRate: '汇率 ¥/$',
     updated: '更新于',
     account: '账户',
     unavailable: '不可用',
@@ -293,6 +350,10 @@ const LOCALES = {
     balance: '残高',
     toppedUp: 'チャージ済み',
     granted: '付与',
+    toppedUp30d: '過去30日',
+    topupSince: date => `${date} から記録`,
+    perCall: '1リクエスト',
+    fxRate: 'レート ¥/$',
     updated: '更新',
     account: 'アカウント',
     unavailable: '利用不可',
@@ -331,6 +392,79 @@ function formatMoney(value, currency) {
   const digits = Math.abs(amount) >= 100 ? 1 : 2
   const shown = amount.toFixed(digits)
   return symbol ? symbol + shown : shown + ' ' + (currency || '')
+}
+
+function formatUsd(value, digits = 4) {
+  const amount = Number(value)
+  if (!Number.isFinite(amount)) return '—'
+  return '$' + amount.toFixed(digits)
+}
+
+// The cost table is USD; the DeepSeek balance is CNY. Both, so neither side lies.
+function formatBoth(usd) {
+  const amount = Number(usd)
+  if (!Number.isFinite(amount)) return '—'
+  const dollars = formatUsd(amount, amount >= 1 ? 2 : 4)
+  const yuan = amount * FX_USD_CNY
+  return dollars + ' ≈ ¥' + yuan.toFixed(yuan >= 100 ? 0 : yuan >= 10 ? 1 : 2)
+}
+
+function perCallUsd(bucket) {
+  const calls = Number(bucket?.calls || 0)
+  const cost = Number(bucket?.cost_usd || 0)
+  if (!calls || !Number.isFinite(cost)) return null
+  return cost / calls
+}
+
+function costTone(usd) {
+  if (usd == null) return 'mid'
+  if (usd <= CALL_CHEAP_USD) return 'cheap'
+  if (usd <= CALL_PRICEY_USD) return 'mid'
+  return 'pricey'
+}
+
+// DeepSeek reports only the remaining balance, so top-ups are read from growth.
+function readLedger() {
+  try {
+    const rows = api?.storage?.get(TOPUP_KEY, [])
+    return Array.isArray(rows) ? rows.filter(row => row && Number.isFinite(Number(row.total))) : []
+  } catch {
+    return []
+  }
+}
+
+function recordLedger(info) {
+  const total = Number(info?.total)
+  if (!api?.storage || !Number.isFinite(total)) return
+  const rows = readLedger()
+  const now = Date.now()
+  const last = rows[rows.length - 1]
+  if (last && Number(last.total) === total) return
+  rows.push({ ts: now, total, currency: String(info?.currency || '') })
+  const keepFrom = now - TOPUP_KEEP_MS
+  api.storage.set(TOPUP_KEY, rows.filter(row => Number(row.ts) >= keepFrom).slice(-600))
+}
+
+function topUpSummary() {
+  const rows = readLedger()
+  if (rows.length < 2) return null
+  const since = Number(rows[0].ts)
+  const cutoff = Date.now() - TOPUP_DAYS * 86400000
+  let added = 0
+  for (let i = 1; i < rows.length; i += 1) {
+    if (Number(rows[i].ts) < cutoff) continue
+    const delta = Number(rows[i].total) - Number(rows[i - 1].total)
+    if (delta > 0) added += delta
+  }
+  return { added, since, currency: rows[rows.length - 1].currency, covered: Date.now() - since >= TOPUP_DAYS * 86400000 }
+}
+
+function formatDay(seconds) {
+  try {
+    return new Date(Number(seconds) * 1000).toLocaleDateString([], { day: '2-digit', month: '2-digit' })
+  } catch {
+    return '—'
+  }
 }
 
 function formatTokens(count) {
@@ -391,7 +525,9 @@ function useStats() {
 function toneFor(balance, usage, error) {
   if (error || (balance && balance.ok === false) || (usage && usage.ok === false)) return 'down'
   if (balance?.stale) return 'stale'
-  return 'ok'
+  const perCall = perCallUsd(usage?.today)
+  if (perCall == null) return 'ok'
+  return costTone(perCall)
 }
 
 // ── components ─────────────────────────────────────────────────────────────
@@ -400,6 +536,18 @@ function Labelled({ label, value, strong }) {
   return jsxs('div', { className: 'dsm-row', children: [
     jsx('span', { className: 'dsm-row-label', children: label }),
     jsx('span', { className: strong ? 'dsm-row-value dsm-strong' : 'dsm-row-value', children: value })
+  ] })
+}
+
+function PerCallRow({ label, usd }) {
+  if (usd == null) return null
+  return jsxs('div', { className: 'dsm-row', children: [
+    jsx('span', { className: 'dsm-row-label', children: label }),
+    jsx('span', { className: 'dsm-row-value', children: jsx('span', {
+      className: 'dsm-pill',
+      'data-tone': costTone(usd),
+      children: formatUsd(usd)
+    }) })
   ] })
 }
 
@@ -418,6 +566,13 @@ function Panel({ data, error, fetchedAt, sessionUsage }) {
   if (info) {
     rows.push(jsx(Labelled, { label: t('balance'), value: formatMoney(info.total, info.currency), strong: true }))
     rows.push(jsx(Labelled, { label: t('toppedUp'), value: formatMoney(info.topped_up, info.currency) }))
+    const topUps = topUpSummary()
+    if (topUps) {
+      rows.push(jsx(Labelled, {
+        label: topUps.covered ? t('toppedUp30d') : t('topupSince', formatDay(topUps.since / 1000)),
+        value: formatMoney(topUps.added, topUps.currency || info.currency)
+      }))
+    }
     rows.push(jsx(Labelled, { label: t('granted'), value: formatMoney(info.granted, info.currency) }))
   } else {
     rows.push(jsx(Labelled, { label: t('balance'), value: '—', strong: true }))
@@ -451,7 +606,8 @@ function Panel({ data, error, fetchedAt, sessionUsage }) {
       jsx(Labelled, { label: t('today'), value: t('tokens', formatTokens(today.total)), strong: true }),
       jsx(Labelled, { label: t('inOut'), value: formatTokens(today.input) + ' / ' + formatTokens(today.output) }),
       today.cached ? jsx(Labelled, { label: t('fromCache'), value: formatTokens(today.cached) }) : null,
-      jsx(Labelled, { label: t('cost'), value: '~$' + Number(today.cost_usd || 0).toFixed(4) }),
+      jsx(Labelled, { label: t('cost'), value: formatBoth(today.cost_usd) }),
+      jsx(PerCallRow, { label: t('perCall'), usd: perCallUsd(today) }),
       jsx(Labelled, { label: t('calls'), value: t('callsLine', String(today.calls || 0), String(today.sessions || 0)) })
     ] }))
   }
@@ -460,12 +616,14 @@ function Panel({ data, error, fetchedAt, sessionUsage }) {
     rows.push(jsxs('div', { className: 'dsm-group', children: [
       jsx(Labelled, {
         label: t('week'),
-        value: week ? formatTokens(week.total) + ' · ~$' + Number(week.cost_usd || 0).toFixed(3) : '—'
+        value: week ? formatTokens(week.total) + ' · ' + formatBoth(week.cost_usd) : '—'
       }),
       jsx(Labelled, {
         label: t('allTime'),
-        value: all ? formatTokens(all.total) + ' · ~$' + Number(all.cost_usd || 0).toFixed(3) : '—'
-      })
+        value: all ? formatTokens(all.total) + ' · ' + formatBoth(all.cost_usd) : '—'
+      }),
+      jsx(PerCallRow, { label: t('perCall'), usd: perCallUsd(week) }),
+      jsx(Labelled, { label: t('fxRate'), value: FX_USD_CNY.toFixed(2) })
     ] }))
   }
 
@@ -474,7 +632,7 @@ function Panel({ data, error, fetchedAt, sessionUsage }) {
       jsx(Labelled, { label: t('session'), value: t('tokens', formatTokens(sessionUsage.total)), strong: true }),
       jsx(Labelled, { label: t('inOut'), value: formatTokens(sessionUsage.input) + ' / ' + formatTokens(sessionUsage.output) }),
       sessionUsage.cost_usd
-        ? jsx(Labelled, { label: t('cost'), value: '~$' + Number(sessionUsage.cost_usd).toFixed(4) })
+        ? jsx(Labelled, { label: t('cost'), value: formatBoth(sessionUsage.cost_usd) })
         : null
     ] }))
   }
@@ -483,7 +641,7 @@ function Panel({ data, error, fetchedAt, sessionUsage }) {
     rows.push(jsxs('div', { className: 'dsm-group', children: usage.models.slice(0, 4).map(model =>
       jsx(Labelled, {
         label: model.model,
-        value: formatTokens(model.input + model.output) + ' · ~$' + Number(model.cost_usd || 0).toFixed(4)
+        value: formatTokens(model.input + model.output) + ' · ' + formatUsd(model.cost_usd)
       }, model.model)
     ) }))
   }
@@ -526,6 +684,10 @@ function Meter() {
     : info
       ? t('tip', formatMoney(info.total, info.currency), formatTokens(today?.total), pctLabel)
       : t('loading')
+
+  useEffect(() => {
+    recordLedger(pickBalance(data?.balance))
+  }, [data])
 
   useEffect(() => {
     if (!open) return undefined

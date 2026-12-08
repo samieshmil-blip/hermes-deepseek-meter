@@ -23,7 +23,12 @@ The UI follows the app language (your system locale) and falls back to English. 
 | Today / 7 days / all-time tokens and cost | aggregates from `session_model_usage` in the local `state.db` |
 | Per-model split | same table, grouped by model |
 
-Costs are Hermes' own estimate in USD (it bills nothing itself); the balance is in whatever currency the DeepSeek account uses (CNY on CN accounts).
+Costs are Hermes' own estimate from its price table, computed in **USD**; the panel prints the yuan equivalent at the rate shown under the totals (`FX_USD_CNY` in `desktop/plugin.js`, 7.1 by default). The balance itself is in the account's currency — CNY on CN accounts, and DeepSeek returns USD and CNY blocks, so the chip picks the funded one.
+
+Two things about that panel are worth knowing:
+
+- **The chip dot is the price of one request today** — green at or below `$0.001`, amber up to `$0.003`, red above. The same band is shown as a coloured pill on the `Per request` row.
+- **`Topped up` is not a history.** The API reports only what is still on the balance, split into paid and granted, so that row falls together with the balance. The `Last 30 days` row is the plugin's own ledger: it snapshots the balance in its plugin storage and adds up the growth, so it starts at zero and becomes a real 30-day figure as it collects data (until then the row reads `tracking since DD.MM`).
 
 ## Install
 
