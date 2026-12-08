@@ -1,5 +1,5 @@
 name: deepseek-meter
-version: 1.2.7
+version: 1.3.0
 manifest_version: 2
 api_version: 1
 license: MIT
@@ -7,8 +7,8 @@ author: samieshmil-blip
 homepage: https://github.com/samieshmil-blip/hermes-deepseek-meter
 description: >-
   DeepSeek balance and token meter for the Hermes desktop status bar: live
-  account balance from the DeepSeek API, today's token/cost totals from the
-  local session store, and the current context-window load.
+  account balance from the DeepSeek API, today's spend across all chats and the open one,
+  priced with DeepSeek's own card, and the current context-window load.
 tags: [deepseek, usage, costs, statusbar, desktop]
 requires_hermes: ">=0.23.0"
 requires_env:

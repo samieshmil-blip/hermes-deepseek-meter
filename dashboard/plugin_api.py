@@ -24,8 +24,10 @@ No tools, hooks, middleware or core patching: two GET routes and nothing else.
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 import os
+import re
 import sqlite3
 import threading
 import time
@@ -49,7 +51,33 @@ _cache: Dict[str, Any] = {"at": 0.0, "data": None}
 _fx_cache: Dict[str, Any] = {"at": 0.0, "data": None}
 _fx_lock = threading.Lock()
 _fx_refreshing = False
-_ledger_lock = threading.Lock()
+_calls_lock = threading.Lock()
+
+# DeepSeek's own price list in the currency the console bills in — yuan per 1M tokens,
+# (cache hit, cache miss, output), from api-docs.deepseek.com/zh-cn/quick_start/pricing.
+# Off-peak rates; the peak switch below doubles them. Prices are not derived from the
+# FX feed: the console's yuan card is authoritative, a market rate only drifts from it.
+CNY_CARD = {
+    "deepseek-flash": (0.02, 1.0, 4.0),
+    "deepseek-v4-flash": (0.02, 1.0, 4.0),
+    "deepseek-chat": (0.02, 1.0, 4.0),
+    "deepseek-reasoner": (0.02, 1.0, 4.0),
+    "deepseek-v4-pro": (0.15, 4.5, 13.5),
+}
+# The console's day boundary: its usage page groups by Beijing (UTC+8) midnight.
+BEIJING = dt.timezone(dt.timedelta(hours=8))
+
+# One "API call" line per completion in the agent log: session id, model, prompt and
+# output tokens, and the cache-hit part. That line is the only per-request record
+# Hermes writes — state.db keeps running totals per session only, which is why a day
+# could not be rebuilt from it.
+_CALL_LINE = re.compile(
+    r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d),\d+ .*?\[([^\]]+)\].*?API call #\d+: model=(\S+) .*? in=(\d+) out=(\d+) total=\d+"
+)
+_CALL_CACHE = re.compile(r"cache=(\d+)/\d+")
+# Newest last: the live log is read from its byte offset, older copies only once.
+_CALL_LOG_NAMES = ("agent.log.2", "agent.log.1", "agent.log")
+_CALL_DAYS_KEPT = 45
 
 
 # --------------------------------------------------------------------------- paths
@@ -305,30 +333,29 @@ def _usage_totals() -> Optional[Dict[str, Any]]:
     }
 
 
-def _ledger_path() -> Path:
-    return _hermes_home() / "plugins" / "deepseek-meter" / "data" / "usage-ledger.json"
+def _calls_path() -> Path:
+    return _hermes_home() / "plugins" / "deepseek-meter" / "data" / "calls-ledger.json"
 
 
-def _ledger_load() -> Dict[str, Any]:
-    """Read the ledger, falling back to the .bak copy; never destroy history on a bad file."""
-    path = _ledger_path()
+def _calls_load() -> Dict[str, Any]:
+    """Read the rollup, falling back to the .bak copy; a bad file never erases history."""
+    path = _calls_path()
     for candidate in (path, path.with_suffix(".bak")):
         try:
             data = json.loads(candidate.read_text(encoding="utf-8"))
         except Exception:  # noqa: BLE001 — try the backup, then start empty
             continue
         if isinstance(data, dict) and isinstance(data.get("days"), dict):
-            data.setdefault("last", None)
-            if candidate != path:
-                _ledger_save(data)  # restore from the backup copy
+            data.setdefault("files", {})
+            data.setdefault("since", None)
             return data
-    return {"days": {}, "last": None}
+    return {"days": {}, "files": {}, "since": None}
 
 
-def _ledger_save(data: Dict[str, Any]) -> None:
+def _calls_save(data: Dict[str, Any]) -> None:
     """Atomic write: a crash mid-write must never truncate the day history."""
     try:
-        path = _ledger_path()
+        path = _calls_path()
         path.parent.mkdir(parents=True, exist_ok=True)
         if path.exists():
             try:
@@ -338,67 +365,210 @@ def _ledger_save(data: Dict[str, Any]) -> None:
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         os.replace(tmp, path)
-    except Exception:  # noqa: BLE001 — the ledger is an optimisation, never a failure
+    except Exception:  # noqa: BLE001 — the rollup is an optimisation, never a failure
         pass
 
 
-def _ledger_update(totals: Dict[str, Any]) -> Dict[str, Any]:
-    """Move the growth of the lifetime counters onto today's bucket and save."""
-    with _ledger_lock:
-        ledger = _ledger_load()
-        last = ledger.get("last")
-        today = dt.date.today().isoformat()
-        fields = ("input", "output", "cached", "cost_usd", "calls")
-        if isinstance(last, dict):
-            delta = {}
-            for key in fields:
-                try:
-                    delta[key] = max(0.0, float(totals[key]) - float(last.get(key) or 0.0))
-                except (TypeError, ValueError):
-                    delta[key] = 0.0
-            if any(delta.values()):
-                bucket = ledger["days"].setdefault(today, {key: 0 for key in fields})
-                if not isinstance(bucket, dict):
-                    bucket = ledger["days"][today] = {key: 0 for key in fields}
-                for key in fields:
-                    bucket[key] = float(bucket.get(key) or 0.0) + delta[key]
-        ledger["last"] = totals
-        # Keep 120 days: enough for the 30-day window with slack.
-        cutoff = (dt.date.today() - dt.timedelta(days=120)).isoformat()
-        ledger["days"] = {day: row for day, row in ledger["days"].items() if day >= cutoff}
-        _ledger_save(ledger)
-        return ledger
+def _head_digest(path: Path) -> str:
+    """Digest of the file's first bytes, so a rotation is visible (same name, other content)."""
+    try:
+        with path.open("rb") as fh:
+            return hashlib.sha1(fh.read(256)).hexdigest()
+    except OSError:
+        return ""
 
 
-def _ledger_window(days: Dict[str, Any], since_day: dt.date) -> Dict[str, Any]:
-    sums = {"input": 0.0, "output": 0.0, "cached": 0.0, "cost_usd": 0.0, "calls": 0.0}
-    for day, row in days.items():
-        if not isinstance(row, dict):
-            continue
+def _peak_at(utc: "dt.datetime") -> bool:
+    hour = utc.hour + utc.minute / 60.0
+    return utc.weekday() < 5 and any(start <= hour < end for start, end in PEAK_WINDOWS_UTC)
+
+
+def _call_cost_cny(model: str, prompt: int, cached: int, output: int, utc: "dt.datetime") -> Optional[float]:
+    """DeepSeek's own arithmetic: list price in yuan, doubled inside a peak window."""
+    card = CNY_CARD.get(model)
+    if card is None:
+        return None
+    hit, miss, out = card
+    billed_miss = max(0, prompt - cached)
+    cost = (cached * hit + billed_miss * miss + output * out) / 1_000_000
+    return cost * (2 if _peak_at(utc) else 1)
+
+
+def _calls_ingest(state: Dict[str, Any]) -> bool:
+    """Advance every log file from the byte it was last read to and add the deltas."""
+    changed = False
+    logs = _hermes_home() / "logs"
+    for name in _CALL_LOG_NAMES:
+        path = logs / name
         try:
-            when = dt.date.fromisoformat(day)
-        except ValueError:
+            size = path.stat().st_size
+        except OSError:
             continue
-        if when < since_day:
+        mark = state["files"].get(name) or {}
+        head = _head_digest(path)
+        start = int(mark.get("offset") or 0)
+        if mark.get("head") and mark["head"] != head:
+            # Rotated: this name holds other bytes now. The live log is fresh (read from
+            # zero); an older copy was already counted, so it is skipped, not re-read.
+            start = 0 if name == "agent.log" else size
+        if start > size:
+            start = 0
+        try:
+            with path.open("rb") as fh:
+                fh.seek(start)
+                chunk = fh.read()
+        except OSError:
             continue
-        for key in sums:
-            try:
-                sums[key] += float(row.get(key) or 0.0)
-            except (TypeError, ValueError):
+        cut = chunk.rfind(b"\n")
+        if cut < 0:
+            state["files"][name] = {"offset": start, "head": head}
+            continue
+        text = chunk[: cut + 1].decode("utf-8", "replace")
+        for line in text.splitlines():
+            match = _CALL_LINE.match(line)
+            if not match:
                 continue
-    inout = int(sums["input"] + sums["output"])
+            try:
+                when = dt.datetime.strptime(match.group(1), "%Y-%m-%d %H:%M:%S")
+            except ValueError:
+                continue
+            utc = dt.datetime.fromtimestamp(when.timestamp(), dt.timezone.utc)
+            session = match.group(2)
+            model = match.group(3)
+            prompt = int(match.group(4))
+            output = int(match.group(5))
+            found = _CALL_CACHE.search(line)
+            cached = int(found.group(1)) if found else 0
+            if cached > prompt:
+                cached = prompt
+            # The log's ``in=`` is the whole prompt, cache hits included; the store and
+            # the console keep the miss apart, so the same split is kept here.
+            billed_miss = prompt - cached
+            day = (utc + dt.timedelta(hours=8)).date().isoformat()
+            per_day = state["days"].setdefault(day, {})
+            bucket = per_day.get(session)
+            if not isinstance(bucket, dict):
+                bucket = per_day[session] = {"input": 0, "output": 0, "cached": 0, "calls": 0, "cost_cny": 0.0}
+            bucket["input"] += billed_miss
+            bucket["output"] += output
+            bucket["cached"] += cached
+            bucket["calls"] += 1
+            cost = _call_cost_cny(model, prompt, cached, output, utc)
+            if cost is not None:
+                bucket["cost_cny"] = round(float(bucket["cost_cny"]) + cost, 8)
+            else:
+                state["unpriced"] = int(state.get("unpriced") or 0) + 1
+        state["files"][name] = {"offset": start + cut + 1, "head": head}
+        changed = True
+    return changed
+
+
+def _calls_refresh() -> Dict[str, Any]:
+    with _calls_lock:
+        state = _calls_load()
+        changed = _calls_ingest(state)
+        days = state["days"]
+        if days:
+            state["since"] = min(days)
+            cutoff = (dt.datetime.now(BEIJING) - dt.timedelta(days=_CALL_DAYS_KEPT)).date().isoformat()
+            for day in [key for key in days if key < cutoff]:
+                days.pop(day, None)
+                changed = True
+        if changed:
+            _calls_save(state)
+        return state
+
+
+def _calls_window(days: Dict[str, Any], since: str) -> Dict[str, Any]:
+    sums = {"input": 0, "output": 0, "cached": 0, "calls": 0, "cost_cny": 0.0}
+    for day, per_day in days.items():
+        if day < since or not isinstance(per_day, dict):
+            continue
+        for bucket in per_day.values():
+            if not isinstance(bucket, dict):
+                continue
+            sums["input"] += int(bucket.get("input") or 0)
+            sums["output"] += int(bucket.get("output") or 0)
+            sums["cached"] += int(bucket.get("cached") or 0)
+            sums["calls"] += int(bucket.get("calls") or 0)
+            sums["cost_cny"] += float(bucket.get("cost_cny") or 0.0)
+    inout = sums["input"] + sums["output"]
+    cost_cny = round(sums["cost_cny"], 4)
     return {
-        "input": int(sums["input"]),
-        "output": int(sums["output"]),
-        "cached": int(sums["cached"]),
-        # DeepSeek's console counts cached prompt tokens too; match it, and keep in+out apart.
-        "total": inout + int(sums["cached"]),
+        "input": sums["input"],
+        "output": sums["output"],
+        "cached": sums["cached"],
+        # DeepSeek's console counts cached prompt tokens too: same denominator here.
+        "total": inout + sums["cached"],
         "inout": inout,
-        "cost_usd": round(sums["cost_usd"], 6),
-        "calls": int(sums["calls"]),
+        "cost_cny": cost_cny,
+        # Kept for older panel builds; the official card fixes CNY/USD at 6.6667.
+        "cost_usd": round(cost_cny / 6.6667, 6),
+        "calls": sums["calls"],
         "sessions": None,
         "measured": True,
     }
+
+
+def _calls_summary(state: Dict[str, Any]) -> Dict[str, Any]:
+    """Today / 7d / 30d by Beijing day (the console's own day), plus today per chat."""
+    today = dt.datetime.now(BEIJING).date()
+    days = state.get("days") or {}
+    chats: Dict[str, Dict[str, Any]] = {}
+    for session, bucket in (days.get(today.isoformat()) or {}).items():
+        if not isinstance(bucket, dict):
+            continue
+        chats[str(session)] = {
+            "input": int(bucket.get("input") or 0),
+            "output": int(bucket.get("output") or 0),
+            "cached": int(bucket.get("cached") or 0),
+            "calls": int(bucket.get("calls") or 0),
+            "cost_cny": round(float(bucket.get("cost_cny") or 0.0), 4),
+        }
+    window = _calls_window(days, today.isoformat())
+    window["sessions"] = len(chats)
+    return {
+        "day": today.isoformat(),
+        "tz": "UTC+8",
+        "since": state.get("since"),
+        "today": window,
+        "last_7d": _calls_window(days, (today - dt.timedelta(days=6)).isoformat()),
+        "last_30d": _calls_window(days, (today - dt.timedelta(days=29)).isoformat()),
+        "all": _calls_window(days, "0000"),
+        "chats_today": chats,
+        "unpriced": int(state.get("unpriced") or 0),
+    }
+
+
+def _chats_lifetime() -> Dict[str, Dict[str, Any]]:
+    """Per-chat lifetime totals — what the open chat has spent since it started."""
+    db = _hermes_home() / "state.db"
+    if not db.exists():
+        return {}
+    try:
+        con = sqlite3.connect("file:%s?mode=ro" % db.as_posix(), uri=True, timeout=3.0)
+    except sqlite3.Error:
+        return {}
+    try:
+        rows = con.execute(
+            "select session_id, coalesce(sum(input_tokens),0), coalesce(sum(output_tokens),0),"
+            " coalesce(sum(cache_read_tokens),0), coalesce(sum(estimated_cost_usd),0),"
+            " coalesce(sum(api_call_count),0) from session_model_usage group by session_id"
+        ).fetchall()
+    except sqlite3.Error:
+        return {}
+    finally:
+        con.close()
+    chats: Dict[str, Dict[str, Any]] = {}
+    for (session, tokens_in, tokens_out, cached, cost, calls) in rows:
+        chats[str(session or "?")] = {
+            "input": int(tokens_in or 0),
+            "output": int(tokens_out or 0),
+            "cached": int(cached or 0),
+            "cost_usd": round(float(cost or 0.0), 6),
+            "calls": int(calls or 0),
+        }
+    return chats
 
 
 # DeepSeek's peak hours (official pricing page): 01:00-04:00 and 06:00-10:00 UTC,
@@ -431,8 +601,9 @@ def _usage_models() -> List[Dict[str, Any]]:
     try:
         rows = con.execute(
             "select model, coalesce(sum(input_tokens),0), coalesce(sum(output_tokens),0),"
-            " coalesce(sum(estimated_cost_usd),0), coalesce(sum(api_call_count),0)"
-            " from session_model_usage group by model order by 4 desc limit 6"
+            " coalesce(sum(cache_read_tokens),0), coalesce(sum(estimated_cost_usd),0),"
+            " coalesce(sum(api_call_count),0)"
+            " from session_model_usage group by model order by 5 desc limit 6"
         ).fetchall()
     except sqlite3.Error:
         return []
@@ -443,10 +614,11 @@ def _usage_models() -> List[Dict[str, Any]]:
             "model": str(model or "?"),
             "input": int(tokens_in or 0),
             "output": int(tokens_out or 0),
+            "cached": int(cached or 0),
             "cost_usd": round(float(cost or 0.0), 6),
             "calls": int(calls or 0),
         }
-        for (model, tokens_in, tokens_out, cost, calls) in rows
+        for (model, tokens_in, tokens_out, cached, cost, calls) in rows
     ]
 
 
@@ -455,42 +627,49 @@ def _usage() -> Dict[str, Any]:
     if totals is None:
         return {"ok": False, "error": "state.db not found or unreadable"}
 
-    ledger = _ledger_update(totals)
-    days = ledger.get("days") or {}
-    today = dt.date.today()
+    try:
+        calls = _calls_summary(_calls_refresh())
+    except Exception:  # noqa: BLE001 — a broken log must not blank the whole panel
+        calls = {
+            "today": _calls_window({}, "9999"), "last_7d": _calls_window({}, "9999"),
+            "last_30d": _calls_window({}, "9999"), "all": _calls_window({}, "9999"),
+            "chats_today": {}, "since": None,
+            "day": dt.datetime.now(BEIJING).date().isoformat(), "tz": "UTC+8", "unpriced": 0,
+        }
 
-    now = time.time()
-
-    windows = {
-        "today": _ledger_window(days, today),
-        "7d": _ledger_window(days, today - dt.timedelta(days=6)),
-        "30d": _ledger_window(days, today - dt.timedelta(days=29)),
-        "all": {
+    # Lifetime: the rollup is priced the console's way, so it wins whenever it has days;
+    # the store's own off-peak estimate is the fallback (and stays on the model rows).
+    rolled = calls.get("all") or {}
+    if int(rolled.get("calls") or 0) > 0:
+        all_time = dict(rolled)
+    else:
+        all_time = {
             "input": totals["input"],
             "output": totals["output"],
             "cached": totals["cached"],
             "total": totals["input"] + totals["output"] + totals["cached"],
             "inout": totals["input"] + totals["output"],
+            "cost_cny": round(float(totals["cost_usd"]) * 6.6667, 4),
             "cost_usd": round(float(totals["cost_usd"]), 6),
             "calls": totals["calls"],
-            "sessions": None,
-            "measured": True,
-        },
-    }
-
-    models = _usage_models()
+        }
+    all_time["sessions"] = None
+    all_time["measured"] = True
 
     return {
         "ok": True,
-        "currency": "USD",
-        "cost_note": "Hermes' price table is off-peak USD; a peak-hours switch multiplies it",
-        "today": windows["today"],
-        "last_7d": windows["7d"],
-        "last_30d": windows["30d"],
-        "all_time": windows["all"],
-        "models": models,
-        "ledger_since": min(days) if days else today.isoformat(),
-        "generated_at": now,
+        "currency": "CNY",
+        "cost_note": "DeepSeek's yuan card, peak x2 per request, Beijing days (the console's own arithmetic)",
+        "today": calls["today"],
+        "last_7d": calls["last_7d"],
+        "last_30d": calls["last_30d"],
+        "all_time": all_time,
+        "models": _usage_models(),
+        "chats": {"today": calls["chats_today"], "lifetime": _chats_lifetime()},
+        "calls_day": calls["day"],
+        "calls_tz": calls["tz"],
+        "ledger_since": calls["since"],
+        "generated_at": time.time(),
     }
 
 

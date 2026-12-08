@@ -2,7 +2,7 @@
 
 Status-bar readout for a DeepSeek account: **balance**, **context-window load**, and **today's token/cost totals**, right next to the chat.
 
-The chip reads `● ¥38.67 · 42% · 256k` — balance, context fill, tokens today. Click it for the breakdown: balance (total / topped-up / granted), context fill with a bar, today's input/output/cached tokens and estimated cost, the last 7 days, the current session, and a per-model split.
+The chip reads `● ¥38.67 · 42% · 256k` — balance, context fill, tokens today. Click it for the breakdown: balance (total / topped-up / granted), context fill with a bar, today's spend across every chat and for the open chat only (each with a hover note), input/output/cached tokens, the last 7 days and 30 days, and a per-model split.
 
 Listed in the **[Hermes plugin catalog](https://github.com/NousResearch/hermes-agent/tree/main/plugin-catalog)** (community tier, pinned at the reviewed commit) — install by name, or point Hermes at this repository.
 
@@ -23,7 +23,7 @@ The UI follows the app language (your system locale) and falls back to English. 
 | Today / 7 days / all-time tokens and cost | aggregates from `session_model_usage` in the local `state.db` |
 | Per-model split | same table, grouped by model |
 
-Costs are Hermes' own estimate from its price table, computed in **USD**. The panel prints them in a **main currency chosen in Settings → Plugins** (CNY / USD / RUB, CNY by default) plus an optional **reference currency** (RUB by default, or none), using a **US-dollar/CNY rate the backend fetches once a day** (`open.er-api.com`, cached 24 h, no key; the last snapshot is kept on disk so a Hermes start paints instantly and refreshes in the background). If the rate feed is unreachable only the USD figure is shown. When DeepSeek reports balances in more than one currency, the panel lists each block and one combined total in CNY.
+Costs use **DeepSeek's own yuan price list** (cache hit / miss / output), doubled inside its peak windows and grouped into **Beijing days** — the same arithmetic the console bills by, so today's figure matches the DeepSeek console. Only calls made by Hermes on this machine are counted: another client sharing the key is invisible here and shows up only as a lower balance. The panel prints the numbers in a **main currency chosen in Settings → Plugins** (CNY / USD / RUB, CNY by default) plus an optional **reference currency** (RUB by default, or none), using a **US-dollar/CNY rate the backend fetches once a day** (`open.er-api.com`, cached 24 h, no key; the last snapshot is kept on disk so a Hermes start paints instantly and refreshes in the background). If the rate feed is unreachable only the USD figure is shown. When DeepSeek reports balances in more than one currency, the panel lists each block and one combined total in CNY.
 
 Two things about that panel are worth knowing:
 
@@ -62,7 +62,7 @@ What this plugin touches, in full:
 
 - **Network:** two outbound calls, nothing else. `GET https://api.deepseek.com/user/balance` with the `DEEPSEEK_API_KEY` key in the Authorization header (the balance), and `GET https://open.er-api.com/v6/latest/USD` at most once per 24 h for the USD→CNY rate — that one carries no key, cookies or account data, and its response is used only to convert cost estimates for display.
 - **Credentials:** the key is read through Hermes' own profile-scoped route (`agent.secret_scope.get_secret`), never from a file this plugin parses, and is never returned to the desktop renderer or logged. It is not stored, refreshed or transmitted anywhere but the call above.
-- **Local reads:** `$HERMES_HOME/state.db` opened read-only (`mode=ro`), table `session_model_usage` only — token counts, call counts, estimated cost, timestamps, model name. No message text, titles, prompts or tool output are read.
+- **Local reads:** `$HERMES_HOME/state.db` opened read-only (`mode=ro`), table `session_model_usage` only — token counts, call counts, estimated cost, timestamps, model name. Plus `$HERMES_HOME/logs/agent.log*`, read incrementally from a stored byte offset: only the `API call` lines are parsed (timestamp, session id, model, token counts, cache-hit count) — message text, prompts and tool output are never read. The rollup it produces is kept in `data/calls-ledger.json`.
 - **No writes** to Hermes state, no tools, hooks, middleware or core patching: two `GET` routes (`/api/plugins/deepseek-meter/stats`, `/balance`).
 - **No telemetry, no analytics, no self-updater.**
 
