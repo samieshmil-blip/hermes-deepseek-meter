@@ -668,6 +668,7 @@ function Panel({ data, error, fetchedAt, sessionUsage }) {
   const rubRate = Number(fx?.cny_rub) > 0 ? Number(fx.cny_rub) : null
   const currency = useValue(currencyAtom)
   const secondary = useValue(secondaryAtom)
+  const factor = Number(data?.peak?.factor) === 2 ? 2 : 1
   const money = usd => formatConverted(Number(usd || 0) * factor, fx, currency, secondary)
   const month = usage?.last_30d
   const today = usage?.today
