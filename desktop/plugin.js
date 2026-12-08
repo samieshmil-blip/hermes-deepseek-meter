@@ -689,7 +689,7 @@ function Panel({ data, error, fetchedAt, sessionUsage }) {
       jsx(Labelled, {
         label: model.model,
         value: formatTokens(model.input + model.output) + ' · ' + money(model.cost_usd),
-        hint: t('inOut') + ': ' + formatTokens(model.input) + ' / ' + formatTokens(model.output)
+        hint: t('today') + ' · ' + t('inOut') + ': ' + formatTokens(model.input) + ' / ' + formatTokens(model.output)
           + ' · ' + t('calls') + ': ' + (model.calls || 0)
       }, model.model)
     ) }))
@@ -700,7 +700,7 @@ function Panel({ data, error, fetchedAt, sessionUsage }) {
       jsx(Labelled, { label: t('today'), value: t('tokens', formatTokens(today.total)), strong: true }),
       jsx(Labelled, { label: t('inOut'), value: formatTokens(today.input) + ' / ' + formatTokens(today.output) }),
       today.cached ? jsx(Labelled, { label: t('fromCache'), value: formatTokens(today.cached) }) : null,
-      jsx(Labelled, { label: t('cost'), value: money(today.cost_usd), hint: t('hintCost') }),
+      jsx(Labelled, { label: t('cost'), value: money(today.cost_usd), hint: t('today') + ' · ' + t('hintCost') }),
       jsx(PerCallRow, { label: t('perCall') + ' · ' + t('today'), usd: perCallUsd(today), fx, currency }),
       jsx(Labelled, { label: t('calls'), value: t('callsLine', String(today.calls || 0), String(today.sessions || 0)) })
     ] }))
@@ -710,17 +710,20 @@ function Panel({ data, error, fetchedAt, sessionUsage }) {
     rows.push(jsxs('div', { className: 'dsm-group', children: [
       jsx(Labelled, {
         label: t('week'),
-        value: week ? formatTokens(week.total) + ' · ' + money(week.cost_usd) : '—'
+        value: week ? formatTokens(week.total) + ' · ' + money(week.cost_usd) : '—',
+        hint: t('week') + ' · ' + t('hintCost')
       }),
       jsx(PerCallRow, { label: t('perCall') + ' · ' + t('week'), usd: perCallUsd(week), fx, currency }),
       jsx(Labelled, {
         label: t('month'),
-        value: month ? formatTokens(month.total) + ' · ' + money(month.cost_usd) : '—'
+        value: month ? formatTokens(month.total) + ' · ' + money(month.cost_usd) : '—',
+        hint: t('month') + ' · ' + t('hintCost')
       }),
       jsx(PerCallRow, { label: t('perCall') + ' · ' + t('month'), usd: perCallUsd(month), fx, currency }),
       jsx(Labelled, {
         label: t('allTime'),
-        value: all ? formatTokens(all.total) + ' · ' + money(all.cost_usd) : '—'
+        value: all ? formatTokens(all.total) + ' · ' + money(all.cost_usd) : '—',
+        hint: t('allTime') + ' · ' + t('hintCost')
       }),
       jsx(PerCallRow, { label: t('perCall') + ' · ' + t('allTime'), usd: perCallUsd(all), fx, currency })
     ] }))
@@ -731,7 +734,7 @@ function Panel({ data, error, fetchedAt, sessionUsage }) {
       jsx(Labelled, { label: t('session'), value: t('tokens', formatTokens(sessionUsage.total)), strong: true }),
       jsx(Labelled, { label: t('inOut'), value: formatTokens(sessionUsage.input) + ' / ' + formatTokens(sessionUsage.output) }),
       sessionUsage.cost_usd
-        ? jsx(Labelled, { label: t('cost'), value: money(sessionUsage.cost_usd) })
+        ? jsx(Labelled, { label: t('cost'), value: money(sessionUsage.cost_usd), hint: t('session') + ' · ' + t('hintCost') })
         : null
     ] }))
   }
