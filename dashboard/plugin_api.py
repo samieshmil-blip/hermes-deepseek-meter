@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import os
 import sqlite3
 import threading
 import time
@@ -48,6 +49,7 @@ _cache: Dict[str, Any] = {"at": 0.0, "data": None}
 _fx_cache: Dict[str, Any] = {"at": 0.0, "data": None}
 _fx_lock = threading.Lock()
 _fx_refreshing = False
+_ledger_lock = threading.Lock()
 
 
 # --------------------------------------------------------------------------- paths
@@ -180,6 +182,8 @@ def _fx_rate() -> Dict[str, Any]:
     try:
         fresh = _fx_fetch()
     except Exception as exc:  # noqa: BLE001 — a missing rate is a readout, not a crash
+        # Back off: the next poll must not hammer a feed that just failed.
+        _fx_cache["at"] = now - FX_TTL + 600
         return {
             "pair": "USD/CNY", "rate": None, "cny_rub": None, "updated_at": None,
             "source": FX_URL, "ok": False, "error": f"{type(exc).__name__}: {exc}",
@@ -306,55 +310,71 @@ def _ledger_path() -> Path:
 
 
 def _ledger_load() -> Dict[str, Any]:
-    try:
-        data = json.loads(_ledger_path().read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001 — a missing ledger is simply the first run
-        return {"days": {}, "last": None}
-    if not isinstance(data, dict):
-        return {"days": {}, "last": None}
-    data.setdefault("days", {})
-    if not isinstance(data["days"], dict):
-        data["days"] = {}
-    return data
+    """Read the ledger, falling back to the .bak copy; never destroy history on a bad file."""
+    path = _ledger_path()
+    for candidate in (path, path.with_suffix(".bak")):
+        try:
+            data = json.loads(candidate.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001 — try the backup, then start empty
+            continue
+        if isinstance(data, dict) and isinstance(data.get("days"), dict):
+            data.setdefault("last", None)
+            if candidate != path:
+                _ledger_save(data)  # restore from the backup copy
+            return data
+    return {"days": {}, "last": None}
 
 
 def _ledger_save(data: Dict[str, Any]) -> None:
+    """Atomic write: a crash mid-write must never truncate the day history."""
     try:
         path = _ledger_path()
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        if path.exists():
+            try:
+                path.with_suffix(".bak").write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
+            except Exception:  # noqa: BLE001 — a failed backup must not stop the write
+                pass
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
     except Exception:  # noqa: BLE001 — the ledger is an optimisation, never a failure
         pass
 
 
 def _ledger_update(totals: Dict[str, Any]) -> Dict[str, Any]:
     """Move the growth of the lifetime counters onto today's bucket and save."""
-    ledger = _ledger_load()
-    last = ledger.get("last")
-    today = dt.date.today().isoformat()
-    fields = ("input", "output", "cached", "cost_usd", "calls")
-    if isinstance(last, dict):
-        delta = {}
-        for key in fields:
-            try:
-                delta[key] = max(0.0, float(totals[key]) - float(last.get(key) or 0.0))
-            except (TypeError, ValueError):
-                delta[key] = 0.0
-        if any(delta.values()):
-            bucket = ledger["days"].setdefault(today, {key: 0 for key in fields})
+    with _ledger_lock:
+        ledger = _ledger_load()
+        last = ledger.get("last")
+        today = dt.date.today().isoformat()
+        fields = ("input", "output", "cached", "cost_usd", "calls")
+        if isinstance(last, dict):
+            delta = {}
             for key in fields:
-                bucket[key] = float(bucket.get(key) or 0.0) + delta[key]
-    ledger["last"] = totals
-    # Keep 120 days: enough for the 30-day window with slack.
-    cutoff = (dt.date.today() - dt.timedelta(days=120)).isoformat()
-    ledger["days"] = {day: row for day, row in ledger["days"].items() if day >= cutoff}
-    _ledger_save(ledger)
-    return ledger
+                try:
+                    delta[key] = max(0.0, float(totals[key]) - float(last.get(key) or 0.0))
+                except (TypeError, ValueError):
+                    delta[key] = 0.0
+            if any(delta.values()):
+                bucket = ledger["days"].setdefault(today, {key: 0 for key in fields})
+                if not isinstance(bucket, dict):
+                    bucket = ledger["days"][today] = {key: 0 for key in fields}
+                for key in fields:
+                    bucket[key] = float(bucket.get(key) or 0.0) + delta[key]
+        ledger["last"] = totals
+        # Keep 120 days: enough for the 30-day window with slack.
+        cutoff = (dt.date.today() - dt.timedelta(days=120)).isoformat()
+        ledger["days"] = {day: row for day, row in ledger["days"].items() if day >= cutoff}
+        _ledger_save(ledger)
+        return ledger
 
 
 def _ledger_window(days: Dict[str, Any], since_day: dt.date) -> Dict[str, Any]:
     sums = {"input": 0.0, "output": 0.0, "cached": 0.0, "cost_usd": 0.0, "calls": 0.0}
     for day, row in days.items():
+        if not isinstance(row, dict):
+            continue
         try:
             when = dt.date.fromisoformat(day)
         except ValueError:
@@ -362,12 +382,18 @@ def _ledger_window(days: Dict[str, Any], since_day: dt.date) -> Dict[str, Any]:
         if when < since_day:
             continue
         for key in sums:
-            sums[key] += float(row.get(key) or 0.0)
+            try:
+                sums[key] += float(row.get(key) or 0.0)
+            except (TypeError, ValueError):
+                continue
+    inout = int(sums["input"] + sums["output"])
     return {
         "input": int(sums["input"]),
         "output": int(sums["output"]),
         "cached": int(sums["cached"]),
-        "total": int(sums["input"] + sums["output"]),
+        # DeepSeek's console counts cached prompt tokens too; match it, and keep in+out apart.
+        "total": inout + int(sums["cached"]),
+        "inout": inout,
         "cost_usd": round(sums["cost_usd"], 6),
         "calls": int(sums["calls"]),
         "sessions": None,
@@ -443,14 +469,14 @@ def _usage() -> Dict[str, Any]:
             "input": totals["input"],
             "output": totals["output"],
             "cached": totals["cached"],
-            "total": totals["input"] + totals["output"],
+            "total": totals["input"] + totals["output"] + totals["cached"],
+            "inout": totals["input"] + totals["output"],
             "cost_usd": round(float(totals["cost_usd"]), 6),
             "calls": totals["calls"],
             "sessions": None,
             "measured": True,
         },
     }
-    windows["24h"] = windows["today"]
 
     models = _usage_models()
 
@@ -459,7 +485,6 @@ def _usage() -> Dict[str, Any]:
         "currency": "USD",
         "cost_note": "Hermes' price table is off-peak USD; a peak-hours switch multiplies it",
         "today": windows["today"],
-        "last_24h": windows["24h"],
         "last_7d": windows["7d"],
         "last_30d": windows["30d"],
         "all_time": windows["all"],
@@ -469,15 +494,23 @@ def _usage() -> Dict[str, Any]:
     }
 
 
+def _usage_safe() -> Dict[str, Any]:
+    """Usage must never take the balance route down with it."""
+    try:
+        return _usage()
+    except Exception as exc:  # noqa: BLE001 — bad ledger or locked db is a readout, not a crash
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
+
 # ----------------------------------------------------------------------- endpoints
 
 
 @router.get("/stats")
-async def stats(force: int = 0) -> Dict[str, Any]:
+def stats(force: int = 0) -> Dict[str, Any]:
     return {
         "ok": True,
         "balance": _balance_cached(bool(force)),
-        "usage": _usage(),
+        "usage": _usage_safe(),
         "compression": _compression_settings(),
         "fx": _fx_rate(),
         "peak": _peak_state(),
@@ -486,5 +519,5 @@ async def stats(force: int = 0) -> Dict[str, Any]:
 
 
 @router.get("/balance")
-async def balance(force: int = 0) -> Dict[str, Any]:
+def balance(force: int = 0) -> Dict[str, Any]:
     return _balance_cached(bool(force))

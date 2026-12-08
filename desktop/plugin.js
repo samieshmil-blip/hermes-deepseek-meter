@@ -650,6 +650,7 @@ function Labelled({ label, value, strong, hint }) {
 
 function PerCallRow({ label, usd, fx, currency, factor = 1 }) {
   if (usd == null) return null
+  const shown = usd * factor
   return jsxs('div', {
     className: 'dsm-row',
     title: label,
@@ -657,8 +658,9 @@ function PerCallRow({ label, usd, fx, currency, factor = 1 }) {
       jsx('span', { className: 'dsm-row-label', children: label }),
       jsx('span', { className: 'dsm-row-value', children: jsx('span', {
         className: 'dsm-pill',
-        'data-tone': costTone(usd),
-        children: formatPerCall(usd * factor, fx, currency)
+        // The band follows the number actually shown, so colour and figure cannot disagree.
+        'data-tone': costTone(shown),
+        children: formatPerCall(shown, fx, currency)
       }) })
     ]
   })
@@ -676,7 +678,9 @@ function Panel({ data, error, fetchedAt, sessionUsage }) {
   const currency = useValue(currencyAtom)
   const secondary = useValue(secondaryAtom)
   const factor = Number(data?.peak?.factor) === 2 ? 2 : 1
-  const money = usd => formatConverted(Number(usd || 0) * factor, fx, currency, secondary)
+  // Historical totals are off-peak by construction; the live tariff only applies to the
+  // per-request price, never to money already spent in another tariff window.
+  const money = usd => formatConverted(usd, fx, currency, secondary)
   const month = usage?.last_30d
   const today = usage?.today
   const week = usage?.last_7d
