@@ -27,6 +27,7 @@ const CURRENCIES = ['CNY', 'USD', 'RUB']
 const SECONDARY_OPTIONS = ['RUB', 'CNY', 'USD', 'none']
 const currencyAtom = atom('CNY')
 const secondaryAtom = atom('RUB')
+const settingsOpenAtom = atom(false)
 
 let api = null
 
@@ -83,11 +84,18 @@ const CSS = `
 .dsm-row-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ui-text-tertiary)}
 .dsm-row-value{color:var(--ui-text-primary);text-align:right;white-space:nowrap}
 .dsm-strong{font-weight:600}
+.dsm-hl .dsm-row-label{color:var(--ui-accent)}
+.dsm-hl .dsm-row-value{color:var(--ui-accent)}
+.dsm-head-right{display:flex;align-items:center;gap:8px}
+.dsm-gear{padding:0 2px;border:0;background:transparent;color:var(--ui-text-quaternary);
+  font-size:12px;line-height:1;cursor:pointer}
+.dsm-gear:hover,.dsm-gear.is-on{color:var(--ui-accent)}
 .dsm-group{margin-top:8px;padding-top:8px;border-top:1px solid var(--ui-stroke-secondary)}
 .dsm-caption{margin-top:8px;padding-top:7px;border-top:1px solid var(--ui-stroke-secondary);
   font-size:10.5px;color:var(--ui-text-quaternary)}
 .dsm-error{margin-top:8px;font-size:10.5px;color:#d9534f;word-break:break-word}
 .dsm-settings{padding:4px 2px;font-size:12px;color:var(--ui-text-secondary)}
+.dsm-settings-compact{margin-top:8px;padding-top:8px;border-top:1px solid var(--ui-stroke-secondary);font-size:11px}
 .dsm-settings-title{font-weight:600;color:var(--ui-text-primary);margin-bottom:6px}
 .dsm-settings-row{display:flex;gap:6px;margin-bottom:8px}
 .dsm-opt{padding:5px 12px;border-radius:7px;border:1px solid var(--ui-stroke-secondary);background:transparent;
@@ -111,7 +119,8 @@ const LOCALES = {
     fxRateRub: 'Rate, ₽ per ¥',
     month: 'Last 30 days',
     hintBalance: 'Balance left on the DeepSeek account',
-    hintCost: 'Priced with DeepSeek\'s own yuan card (cache hit / miss / output), peak ×2, days by Beijing time',
+    hintCost: 'Estimate — DeepSeek list prices (cache hit / miss / output), peak ×2, Chinese holidays off-peak, days by local time',
+    settingsTitle: 'Settings',
     settingsCurrency: 'Currency for costs',
     settingsSecondary: 'Reference currency',
     settingsNote: 'Hermes computes costs in USD; the other currencies use the daily rate. The balance always stays in the account currency.',
@@ -121,7 +130,7 @@ const LOCALES = {
     peakPeak: 'peak ×2',
     peakOff: 'off-peak',
     hintPeak: 'DeepSeek doubles prices in 01:00–04:00 and 06:00–10:00 UTC, Mon–Fri',
-    costNote: 'Costs use DeepSeek\'s own yuan card (peak ×2), days by Beijing time — the console\'s arithmetic. Only Hermes calls from this machine; other clients on the same key are not counted.',
+    costNote: 'An estimate: DeepSeek list prices (peak ×2, Chinese public holidays excluded from peak), days by local time. The exact amount is in the DeepSeek console. Only Hermes calls from this machine — other clients and other API keys of the account are not counted.',
 
     updated: 'Updated',
     account: 'Account',
@@ -129,8 +138,8 @@ const LOCALES = {
     context: 'Context',
     today: 'Today',
     todayTotal: 'All chats',
-    todayCaption: date => `Today · ${date} by Beijing time`,
-    hintTodayTotal: 'Today across every chat in Hermes: DeepSeek\'s own yuan price list (cache hit / miss / output), peak ×2, days by Beijing time — the console\'s arithmetic. Only Hermes calls from this machine.',
+    todayCaption: (date, tz) => `Today · ${date}${tz ? ' · ' + tz : ''}`,
+    hintTodayTotal: 'Today across every chat in Hermes: DeepSeek\'s own yuan price list (cache hit / miss / output), peak ×2, days by local time. Only Hermes calls from this machine.',
     hintThisChat: (today, all, calls) => `Open chat — today ${today} · all time ${all} · requests: ${calls}`,
     inOut: 'In / out',
     tokensLabel: 'Tokens',
@@ -167,7 +176,8 @@ const LOCALES = {
     fxRateRub: 'Курс, ₽ за ¥',
     month: 'За 30 дней',
     hintBalance: 'Остаток на счёте DeepSeek',
-    hintCost: 'По официальной карте DeepSeek в юанях (кэш-хит / мисс / вывод), пик ×2, сутки по Пекину',
+    hintCost: 'Оценка по официальным ценам DeepSeek (кэш-хит / мисс / вывод), пик ×2, праздники Китая — off-peak, сутки по местному времени',
+    settingsTitle: 'Настройки',
     settingsCurrency: 'Валюта для стоимости',
     settingsSecondary: 'Справочная валюта',
     settingsNote: 'Стоимость Hermes считает в долларах; остальные валюты — по курсу на сегодня. Баланс всегда в валюте счёта.',
@@ -177,7 +187,7 @@ const LOCALES = {
     peakPeak: 'пик ×2',
     peakOff: 'off-peak',
     hintPeak: 'DeepSeek удваивает цену в 01:00–04:00 и 06:00–10:00 UTC, Пн–Пт',
-    costNote: 'Стоимость — по официальной карте DeepSeek в юанях (пик ×2), сутки по Пекину, как в кабинете. Учтены только вызовы Hermes с этого ПК; другие клиенты с этим ключом — нет.',
+    costNote: 'Это оценка: официальные цены DeepSeek (пик ×2, праздники Китая исключены из пика), сутки по местному времени. Точная сумма — в кабинете DeepSeek. Учтены только вызовы Hermes с этого ПК; другие клиенты и другие ключи аккаунта — нет.',
 
     updated: 'Обновлено',
     account: 'Аккаунт',
@@ -185,8 +195,8 @@ const LOCALES = {
     context: 'Контекст',
     today: 'Сегодня',
     todayTotal: 'Всего',
-    todayCaption: date => `Сегодня · ${date} по Пекину`,
-    hintTodayTotal: 'За сегодня по всем чатам Hermes: официальная карта DeepSeek в юанях (кэш-хит / мисс / вывод), пик ×2, сутки по Пекину — та же арифметика, что в кабинете. Только вызовы Hermes с этого ПК.',
+    todayCaption: (date, tz) => `Сегодня · ${date}${tz ? ' · ' + tz : ''}`,
+    hintTodayTotal: 'За сегодня по всем чатам Hermes: официальная карта DeepSeek в юанях (кэш-хит / мисс / вывод), пик ×2, сутки по местному времени. Только вызовы Hermes с этого ПК.',
     hintThisChat: (today, all, calls) => `Открытый чат — сегодня ${today} · за всё время ${all} · запросов: ${calls}`,
     inOut: 'Вход / выход',
     tokensLabel: 'Токенов',
@@ -223,7 +233,8 @@ const LOCALES = {
     fxRateRub: 'Курс, ₽ за ¥',
     month: 'За 30 днів',
     hintBalance: 'Залишок на рахунку DeepSeek',
-    hintCost: 'За офіційною картою DeepSeek у юанях (кеш-хіт / міс / вивід), пік ×2, доба за Пекіном',
+    hintCost: 'Оцінка за офіційними цінами DeepSeek (кеш-хіт / міс / вивід), пік ×2, свята Китаю — off-peak, доба за місцевим часом',
+    settingsTitle: 'Налаштування',
     settingsCurrency: 'Валюта для вартості',
     settingsSecondary: 'Довідкова валюта',
     settingsNote: 'Вартість Hermes рахує в доларах; інші валюти — за курсом на сьогодні. Баланс завжди у валюті рахунку.',
@@ -233,7 +244,7 @@ const LOCALES = {
     peakPeak: 'пік ×2',
     peakOff: 'off-peak',
     hintPeak: 'DeepSeek подвоює ціну в 01:00–04:00 і 06:00–10:00 UTC, Пн–Пт',
-    costNote: 'Вартість — за офіційною картою DeepSeek у юанях (пік ×2), доба за Пекіном, як у кабінеті. Враховано лише виклики Hermes з цього ПК.',
+    costNote: 'Це оцінка: офіційні ціни DeepSeek (пік ×2, свята Китаю виключено з піку), доба за місцевим часом. Точна сума — у кабінеті DeepSeek. Враховано лише виклики Hermes з цього ПК; інші клієнти та ключі акаунта — ні.',
 
     updated: 'Оновлено',
     account: 'Обліковий запис',
@@ -241,8 +252,8 @@ const LOCALES = {
     context: 'Контекст',
     today: 'Сьогодні',
     todayTotal: 'Усі чати',
-    todayCaption: date => `Сьогодні · ${date} за Пекіном`,
-    hintTodayTotal: 'За сьогодні по всіх чатах Hermes: офіційна карта DeepSeek у юанях (кеш-хіт / міс / вивід), пік ×2, доба за Пекіном — та сама арифметика, що в кабінеті. Лише виклики Hermes з цього ПК.',
+    todayCaption: (date, tz) => `Сьогодні · ${date}${tz ? ' · ' + tz : ''}`,
+    hintTodayTotal: 'За сьогодні по всіх чатах Hermes: офіційна карта DeepSeek у юанях (кеш-хіт / міс / вивід), пік ×2, доба за місцевим часом. Лише виклики Hermes з цього ПК.',
     hintThisChat: (today, all, calls) => `Відкритий чат — сьогодні ${today} · за весь час ${all} · запитів: ${calls}`,
     inOut: 'Вхід / вихід',
     tokensLabel: 'Токенів',
@@ -279,7 +290,8 @@ const LOCALES = {
     fxRateRub: 'Tipo, ₽ por ¥',
     month: 'Últimos 30 días',
     hintBalance: 'Saldo restante en la cuenta DeepSeek',
-    hintCost: 'Tarifa oficial de DeepSeek en yuanes (acierto / fallo de caché / salida), pico ×2, días en hora de Pekín',
+    hintCost: 'Estimación: tarifa oficial DeepSeek (acierto / fallo de caché / salida), pico ×2, festivos chinos fuera de pico, días en hora local',
+    settingsTitle: 'Ajustes',
     settingsCurrency: 'Moneda de los costes',
     settingsSecondary: 'Moneda de referencia',
     settingsNote: 'Hermes calcula los costes en USD; las demás monedas usan el tipo de cambio diario. El saldo siempre en la moneda de la cuenta.',
@@ -289,7 +301,7 @@ const LOCALES = {
     peakPeak: 'pico ×2',
     peakOff: 'valle',
     hintPeak: 'DeepSeek duplica el precio 01:00–04:00 y 06:00–10:00 UTC, lun–vie',
-    costNote: 'El coste usa la tarifa oficial de DeepSeek en yuanes (pico ×2), días en hora de Pekín, como la consola. Solo llamadas de Hermes en este equipo.',
+    costNote: 'Es una estimación: tarifa oficial DeepSeek (pico ×2, festivos chinos excluidos del pico), días en hora local. El importe exacto está en la consola de DeepSeek. Solo llamadas de Hermes en este equipo; otros clientes y claves no se cuentan.',
 
     updated: 'Actualizado',
     account: 'Cuenta',
@@ -297,8 +309,8 @@ const LOCALES = {
     context: 'Contexto',
     today: 'Hoy',
     todayTotal: 'Todos los chats',
-    todayCaption: date => `Hoy · ${date} hora de Pekín`,
-    hintTodayTotal: 'Hoy en todos los chats de Hermes: tarifa oficial de DeepSeek en yuanes (acierto / fallo de caché / salida), pico ×2, días en hora de Pekín — la misma aritmética de la consola. Solo llamadas de Hermes en este equipo.',
+    todayCaption: (date, tz) => `Hoy · ${date}${tz ? ' · ' + tz : ''}`,
+    hintTodayTotal: 'Hoy en todos los chats de Hermes: tarifa oficial de DeepSeek en yuanes (acierto / fallo de caché / salida), pico ×2, días en hora local. Solo llamadas de Hermes en este equipo.',
     hintThisChat: (today, all, calls) => `Chat abierto — hoy ${today} · total ${all} · solicitudes: ${calls}`,
     inOut: 'Entrada / salida',
     tokensLabel: 'Tokens',
@@ -335,7 +347,8 @@ const LOCALES = {
     fxRateRub: 'Kurs, ₽ je ¥',
     month: 'Letzte 30 Tage',
     hintBalance: 'Restguthaben auf dem DeepSeek-Konto',
-    hintCost: 'Offizielle DeepSeek-Preise in Yuan (Cache-Treffer / -Fehler / Ausgabe), Peak ×2, Tage nach Peking-Zeit',
+    hintCost: 'Schätzung: offizielle DeepSeek-Preise (Cache-Treffer / -Fehler / Ausgabe), Peak ×2, chinesische Feiertage ohne Peak, Tage nach lokaler Zeit',
+    settingsTitle: 'Einstellungen',
     settingsCurrency: 'Währung für Kosten',
     settingsSecondary: 'Referenzwährung',
     settingsNote: 'Hermes rechnet Kosten in USD; andere Währungen nutzen den Tageskurs. Das Guthaben bleibt in der Kontowährung.',
@@ -345,7 +358,7 @@ const LOCALES = {
     peakPeak: 'Peak ×2',
     peakOff: 'Off-Peak',
     hintPeak: 'DeepSeek verdoppelt den Preis 01:00–04:00 und 06:00–10:00 UTC, Mo–Fr',
-    costNote: 'Kosten nach der offiziellen DeepSeek-Preistabelle in Yuan (Peak ×2), Tage nach Peking-Zeit wie in der Konsole. Nur Hermes-Aufrufe von diesem Gerät.',
+    costNote: 'Das ist eine Schätzung: offizielle DeepSeek-Preise (Peak ×2, chinesische Feiertage vom Peak ausgenommen), Tage nach lokaler Zeit. Der genaue Betrag steht in der DeepSeek-Konsole. Nur Hermes-Aufrufe von diesem Gerät; andere Clients und Schlüssel zählen nicht.',
 
     updated: 'Aktualisiert',
     account: 'Konto',
@@ -353,8 +366,8 @@ const LOCALES = {
     context: 'Kontext',
     today: 'Heute',
     todayTotal: 'Alle Chats',
-    todayCaption: date => `Heute · ${date} nach Peking-Zeit`,
-    hintTodayTotal: 'Heute über alle Hermes-Chats: offizielle DeepSeek-Preise in Yuan (Cache-Treffer / -Fehler / Ausgabe), Peak ×2, Tage nach Peking-Zeit — dieselbe Rechnung wie in der Konsole. Nur Hermes-Aufrufe von diesem Gerät.',
+    todayCaption: (date, tz) => `Heute · ${date}${tz ? ' · ' + tz : ''}`,
+    hintTodayTotal: 'Heute über alle Hermes-Chats: offizielle DeepSeek-Preise in Yuan (Cache-Treffer / -Fehler / Ausgabe), Peak ×2, Tage nach lokaler Zeit. Nur Hermes-Aufrufe von diesem Gerät.',
     hintThisChat: (today, all, calls) => `Offener Chat — heute ${today} · gesamt ${all} · Aufrufe: ${calls}`,
     inOut: 'Eingang / Ausgang',
     tokensLabel: 'Tokens',
@@ -391,7 +404,8 @@ const LOCALES = {
     fxRateRub: 'Taux, ₽ par ¥',
     month: '30 derniers jours',
     hintBalance: 'Solde restant sur le compte DeepSeek',
-    hintCost: 'Tarif officiel DeepSeek en yuans (cache touché / manqué / sortie), pic ×2, jours à l’heure de Pékin',
+    hintCost: 'Estimation : tarif officiel DeepSeek (cache touché / manqué / sortie), pic ×2, jours fériés chinois hors pic, jours à l’heure locale',
+    settingsTitle: 'Réglages',
     settingsCurrency: 'Devise des coûts',
     settingsSecondary: 'Devise de référence',
     settingsNote: 'Hermes calcule les coûts en USD ; les autres devises utilisent le taux du jour. Le solde reste dans la devise du compte.',
@@ -401,7 +415,7 @@ const LOCALES = {
     peakPeak: 'pic ×2',
     peakOff: 'heures creuses',
     hintPeak: 'DeepSeek double le prix 01:00–04:00 et 06:00–10:00 UTC, lun–ven',
-    costNote: 'Coût selon le tarif officiel DeepSeek en yuans (pic ×2), jours à l’heure de Pékin comme la console. Seuls les appels Hermes de cette machine.',
+    costNote: 'Ceci est une estimation : tarif officiel DeepSeek (pic ×2, jours fériés chinois exclus du pic), jours à l’heure locale. Le montant exact est dans la console DeepSeek. Seuls les appels Hermes de cette machine ; autres clients et clés non comptés.',
 
     updated: 'Actualisé',
     account: 'Compte',
@@ -409,8 +423,8 @@ const LOCALES = {
     context: 'Contexte',
     today: "Aujourd'hui",
     todayTotal: 'Tous les chats',
-    todayCaption: date => `Aujourd’hui · ${date} heure de Pékin`,
-    hintTodayTotal: 'Aujourd’hui sur tous les chats Hermes : tarif officiel DeepSeek en yuans (cache touché / manqué / sortie), pic ×2, jours à l’heure de Pékin — le calcul de la console. Seuls les appels Hermes de cette machine.',
+    todayCaption: (date, tz) => `Aujourd’hui · ${date}${tz ? ' · ' + tz : ''}`,
+    hintTodayTotal: 'Aujourd’hui sur tous les chats Hermes : tarif officiel DeepSeek en yuans (cache touché / manqué / sortie), pic ×2, jours à l’heure locale. Seuls les appels Hermes de cette machine.',
     hintThisChat: (today, all, calls) => `Chat ouvert — aujourd’hui ${today} · au total ${all} · requêtes : ${calls}`,
     inOut: 'Entrée / sortie',
     tokensLabel: 'Tokens',
@@ -447,7 +461,8 @@ const LOCALES = {
     fxRateRub: '汇率 ₽/¥',
     month: '近 30 天',
     hintBalance: 'DeepSeek 账户的剩余余额',
-    hintCost: '按 DeepSeek 官方人民币价目（缓存命中 / 未命中 / 输出）、高峰 ×2、北京时间分日',
+    hintCost: '估算：DeepSeek 官方价目（缓存命中 / 未命中 / 输出）、高峰 ×2、中国法定假日不计高峰、按本地时间分日',
+    settingsTitle: '设置',
     settingsCurrency: '费用显示币种',
     settingsSecondary: '参考币种',
     settingsNote: 'Hermes 以美元计算费用；其他币种按当日汇率换算。余额始终使用账户币种。',
@@ -457,7 +472,7 @@ const LOCALES = {
     peakPeak: '高峰 ×2',
     peakOff: '低谷',
     hintPeak: 'DeepSeek 在 UTC 01:00–04:00 与 06:00–10:00（周一至周五）价格翻倍',
-    costNote: '费用按 DeepSeek 官方人民币价目计算（高峰 ×2），按北京时间分日，与控制台一致。仅统计本机 Hermes 调用。',
+    costNote: '这是估算：按 DeepSeek 官方价目（高峰 ×2，中国法定假日不计高峰）、按本地时间分日。准确金额见 DeepSeek 控制台。仅统计本机 Hermes 调用，其他客户端和密钥不计。',
 
     updated: '更新于',
     account: '账户',
@@ -465,8 +480,8 @@ const LOCALES = {
     context: '上下文',
     today: '今日',
     todayTotal: '全部会话',
-    todayCaption: date => `今日 · ${date}（北京时间）`,
-    hintTodayTotal: '今日全部 Hermes 会话：DeepSeek 官方人民币价目（缓存命中 / 未命中 / 输出），高峰 ×2，按北京时间分日——与控制台同一算法。仅统计本机 Hermes 调用。',
+    todayCaption: (date, tz) => `今日 · ${date}${tz ? ' · ' + tz : ''}`,
+    hintTodayTotal: '今日全部 Hermes 会话：DeepSeek 官方人民币价目（缓存命中 / 未命中 / 输出），高峰 ×2，按本地时间分日。仅统计本机 Hermes 调用。',
     hintThisChat: (today, all, calls) => `当前会话 — 今日 ${today} · 累计 ${all} · 请求：${calls}`,
     inOut: '输入 / 输出',
     tokensLabel: 'Tokens',
@@ -503,7 +518,8 @@ const LOCALES = {
     fxRateRub: 'レート ₽/¥',
     month: '過去30日',
     hintBalance: 'DeepSeek アカウントの残高',
-    hintCost: 'DeepSeek 公式の人民元価格（キャッシュヒット / ミス / 出力）、ピーク ×2、北京時間の日付',
+    hintCost: '推定：DeepSeek 公式価格（キャッシュヒット / ミス / 出力）、ピーク ×2、中国の祝日はピーク外、ローカル時間の日付',
+    settingsTitle: '設定',
     settingsCurrency: '費用の通貨',
     settingsSecondary: '参考通貨',
     settingsNote: 'Hermes は費用を USD で計算します。他の通貨は当日のレートで換算。残高は常に口座通貨です。',
@@ -513,7 +529,7 @@ const LOCALES = {
     peakPeak: 'ピーク ×2',
     peakOff: 'オフピーク',
     hintPeak: 'DeepSeek は UTC 01:00–04:00 と 06:00–10:00（月〜金）で 2 倍',
-    costNote: '料金は DeepSeek 公式の人民元価格（ピーク ×2）、北京時間の日付で計算し、コンソールと一致します。この端末の Hermes 呼び出しのみ。',
+    costNote: 'これは推定です：DeepSeek 公式価格（ピーク ×2、中国の祝日はピーク外）、ローカル時間の日付。正確な金額は DeepSeek コンソールで確認できます。この端末の Hermes 呼び出しのみ集計し、他のクライアントやキーは含みません。',
 
     updated: '更新',
     account: 'アカウント',
@@ -521,8 +537,8 @@ const LOCALES = {
     context: 'コンテキスト',
     today: '今日',
     todayTotal: '全チャット',
-    todayCaption: date => `本日 · ${date}（北京時間）`,
-    hintTodayTotal: '本日の全 Hermes チャット：DeepSeek 公式の人民元価格（キャッシュヒット / ミス / 出力）、ピーク ×2、北京時間の日付——コンソールと同じ計算。この端末の Hermes 呼び出しのみ。',
+    todayCaption: (date, tz) => `本日 · ${date}${tz ? ' · ' + tz : ''}`,
+    hintTodayTotal: '本日の全 Hermes チャット：DeepSeek 公式の人民元価格（キャッシュヒット / ミス / 出力）、ピーク ×2、ローカル時間の日付。この端末の Hermes 呼び出しのみ。',
     hintThisChat: (today, all, calls) => `開いているチャット — 本日 ${today} · 累計 ${all} · リクエスト：${calls}`,
     inOut: '入力 / 出力',
     tokensLabel: 'トークン',
@@ -639,6 +655,23 @@ function formatCny(cny, fx, currency, secondary) {
   return ref ? main + ' · ' + formatAmount(ref) : main
 }
 
+// Баланс приходит в валюте счёта (CNY). Справочная валюта показывается рядом тем же
+// способом, что и траты: сначала приводим к юаню, потом convertCny в нужный код.
+function formatBalance(value, code, fx, secondary) {
+  const main = formatMoney(value, code)
+  const ref = secondary && secondary !== 'none' && secondary !== code ? secondary : null
+  if (!ref) return main
+  const rate = Number(fx?.rate)
+  const cnyRub = Number(fx?.cny_rub)
+  let cny = null
+  if (code === 'CNY') cny = Number(value)
+  else if (code === 'USD' && Number.isFinite(rate) && rate > 0) cny = Number(value) * rate
+  else if (code === 'RUB' && Number.isFinite(cnyRub) && cnyRub > 0) cny = Number(value) / cnyRub
+  if (cny == null || !Number.isFinite(cny)) return main
+  const conv = convertCny(cny, fx, ref)
+  return conv ? main + ' · ' + formatAmount(conv) : main
+}
+
 function formatPerCall(usd, fx, currency) {
   const conv = convertUsd(usd, fx, currency)
   if (!conv) return '—'
@@ -742,8 +775,8 @@ function toneFor(balance, usage, error, peak) {
 
 // ── components ─────────────────────────────────────────────────────────────
 
-function Labelled({ label, value, strong, hint }) {
-  return jsxs('div', { className: 'dsm-row', title: hint || undefined, children: [
+function Labelled({ label, value, strong, hint, accent }) {
+  return jsxs('div', { className: accent ? 'dsm-row dsm-hl' : 'dsm-row', title: hint || undefined, children: [
     jsx('span', { className: 'dsm-row-label', children: label }),
     jsx('span', { className: strong ? 'dsm-row-value dsm-strong' : 'dsm-row-value', children: value })
   ] })
@@ -753,7 +786,7 @@ function PerCallRow({ label, usd, fx, currency, factor = 1 }) {
   if (usd == null) return null
   const shown = usd * factor
   return jsxs('div', {
-    className: 'dsm-row',
+    className: 'dsm-row dsm-hl',
     title: label,
     children: [
       jsx('span', { className: 'dsm-row-label', children: label }),
@@ -778,6 +811,7 @@ function Panel({ data, error, fetchedAt, sessionUsage, focusedId }) {
   const rubRate = Number(fx?.cny_rub) > 0 ? Number(fx.cny_rub) : null
   const currency = useValue(currencyAtom)
   const secondary = useValue(secondaryAtom)
+  const settingsOpen = useValue(settingsOpenAtom)
   const factor = Number(data?.peak?.factor) === 2 ? 2 : 1
   // Historical totals are off-peak by construction; the live tariff only applies to the
   // per-request price, never to money already spent in another tariff window.
@@ -795,22 +829,23 @@ function Panel({ data, error, fetchedAt, sessionUsage, focusedId }) {
     if (funds.length > 1) {
       funds.forEach(row => rows.push(jsx(Labelled, {
         label: t('balance') + ' ' + row.currency,
-        value: formatMoney(row.total, row.currency),
-        strong: true
+        value: formatBalance(row.total, row.currency, fx, secondary),
+        strong: true,
+        accent: true
       }, row.currency)))
       const combined = combinedCny(funds, rate)
       if (combined != null) {
-        rows.push(jsx(Labelled, { label: t('total'), value: formatMoney(combined, 'CNY'), strong: true }))
+        rows.push(jsx(Labelled, { label: t('total'), value: formatBalance(combined, 'CNY', fx, secondary), strong: true }))
       }
     } else {
-      rows.push(jsx(Labelled, { label: t('balance'), value: formatMoney(info.total, info.currency), strong: true, hint: t('hintBalance') }))
+      rows.push(jsx(Labelled, { label: t('balance'), value: formatBalance(info.total, info.currency, fx, secondary), strong: true, accent: true, hint: t('hintBalance') }))
     }
     // DeepSeek reports only balances, so "granted" is shown only when it actually exists.
     if (Number(info.granted) > 0) {
       rows.push(jsx(Labelled, { label: t('granted'), value: formatMoney(info.granted, info.currency) }))
     }
   } else {
-    rows.push(jsx(Labelled, { label: t('balance'), value: '—', strong: true }))
+    rows.push(jsx(Labelled, { label: t('balance'), value: '—', strong: true, accent: true }))
   }
   rows.push(jsx(Labelled, { label: t('updated'), value: formatClock(fetchedAt || balance?.fetched_at) }))
   rows.push(jsx(Labelled, {
@@ -863,15 +898,16 @@ function Panel({ data, error, fetchedAt, sessionUsage, focusedId }) {
   if (today) {
     const chatToday = (usage?.chats?.today || {})[focusedId] || null
     const chatLife = (usage?.chats?.lifetime || {})[focusedId] || null
-    const chatTodayText = formatCny(cnyOf(chatToday) || 0, fx, currency)
+    const chatTodayText = formatCny(cnyOf(chatToday) || 0, fx, currency, secondary)
     const chatLifeText = chatLife ? moneyOnly(chatLife.cost_usd) : '—'
     const chatCalls = Number(chatToday?.calls || 0)
-    rows.push(jsx('div', { className: 'dsm-caption-inline', children: usage?.calls_day ? t('todayCaption', formatDayFromIso(usage.calls_day)) : t('today') }))
+    rows.push(jsx('div', { className: 'dsm-caption-inline', children: usage?.calls_day ? t('todayCaption', formatDayFromIso(usage.calls_day), usage.calls_tz || '') : t('today') }))
     rows.push(jsxs('div', { className: 'dsm-group', children: [
       jsx(Labelled, {
         label: t('todayTotal'),
         value: formatCny(cnyOf(today), fx, currency, secondary),
         strong: true,
+        accent: true,
         hint: t('hintTodayTotal')
       }),
       jsx(Labelled, {
@@ -892,23 +928,25 @@ function Panel({ data, error, fetchedAt, sessionUsage, focusedId }) {
     ] }))
   }
 
+  if (settingsOpen) rows.push(jsx(SettingsPage, { compact: true }))
+
   if (week || month || all) {
     rows.push(jsxs('div', { className: 'dsm-group', children: [
       jsx(Labelled, {
         label: t('week'),
-        value: week ? formatTokens(week.total) + ' · ' + formatCny(cnyOf(week), fx, currency) : '—',
+        value: week ? formatTokens(week.total) + ' · ' + formatCny(cnyOf(week), fx, currency, secondary) : '—',
         hint: t('week') + ' · ' + t('hintCost')
       }),
       jsx(PerCallRow, { label: t('perCall') + ' · ' + t('week'), usd: perCallUsd(week), fx, currency }),
       jsx(Labelled, {
         label: t('month'),
-        value: month ? formatTokens(month.total) + ' · ' + formatCny(cnyOf(month), fx, currency) : '—',
+        value: month ? formatTokens(month.total) + ' · ' + formatCny(cnyOf(month), fx, currency, secondary) : '—',
         hint: t('month') + ' · ' + t('hintCost')
       }),
       jsx(PerCallRow, { label: t('perCall') + ' · ' + t('month'), usd: perCallUsd(month), fx, currency }),
       jsx(Labelled, {
         label: t('allTime'),
-        value: all ? formatTokens(all.total) + ' · ' + formatCny(cnyOf(all), fx, currency) : '—',
+        value: all ? formatTokens(all.total) + ' · ' + formatCny(cnyOf(all), fx, currency, secondary) : '—',
         hint: t('allTime') + ' · ' + t('hintCost')
       }),
       jsx(PerCallRow, { label: t('perCall') + ' · ' + t('allTime'), usd: perCallUsd(all), fx, currency })
@@ -931,10 +969,19 @@ function Panel({ data, error, fetchedAt, sessionUsage, focusedId }) {
   return jsxs('div', { className: 'dsm-body', children: [
     jsxs('div', { className: 'dsm-head', children: [
       jsx('span', { className: 'dsm-title', children: t('title') }),
-      jsx('span', {
-        className: 'dsm-updated',
-        children: balance?.stale ? t('stale') : balance?.ok === false ? t('noData') : t('live')
-      })
+      jsxs('div', { className: 'dsm-head-right', children: [
+        jsx('span', {
+          className: 'dsm-updated',
+          children: balance?.stale ? t('stale') : balance?.ok === false ? t('noData') : t('live')
+        }),
+        jsx('button', {
+          type: 'button',
+          className: 'dsm-gear' + (settingsOpen ? ' is-on' : ''),
+          title: t('settingsTitle'),
+          onClick: () => settingsOpenAtom.set(!settingsOpen),
+          children: '\u2699'
+        })
+      ] })
     ] }),
     rows
   ] })
@@ -1022,7 +1069,7 @@ function Meter() {
   ] })
 }
 
-function SettingsPage() {
+function SettingsPage({ compact }) {
   const t = usePluginI18n(ID)
   const currency = useValue(currencyAtom)
   const secondary = useValue(secondaryAtom)
@@ -1049,7 +1096,7 @@ function SettingsPage() {
       children: code === 'none' ? '—' : code
     }, code)
   ) })
-  return jsxs('div', { className: 'dsm-settings', children: [
+  return jsxs('div', { className: compact ? 'dsm-settings dsm-settings-compact' : 'dsm-settings', children: [
     jsx('div', { className: 'dsm-settings-title', children: t('settingsCurrency') }),
     options(CURRENCIES),
     jsx('div', { className: 'dsm-settings-title', children: t('settingsSecondary') }),

@@ -33,7 +33,7 @@ import threading
 import time
 import urllib.request
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter
 
@@ -64,20 +64,54 @@ CNY_CARD = {
     "deepseek-reasoner": (0.02, 1.0, 4.0),
     "deepseek-v4-pro": (0.15, 4.5, 13.5),
 }
-# The console's day boundary: its usage page groups by Beijing (UTC+8) midnight.
-BEIJING = dt.timezone(dt.timedelta(hours=8))
+# Day boundary = the machine's own clock: the panel must show "today" the way the
+# operator reads a calendar, not the way the console buckets its Beijing day.
+# tzinfo берём в момент вызова: на машине с переходом на летнее время смещение,
+# замороженное на импорте, разошлось бы с _tz_label().
+def _local_now() -> "dt.datetime":
+    return dt.datetime.now().astimezone()
 
 # One "API call" line per completion in the agent log: session id, model, prompt and
 # output tokens, and the cache-hit part. That line is the only per-request record
 # Hermes writes — state.db keeps running totals per session only, which is why a day
 # could not be rebuilt from it.
 _CALL_LINE = re.compile(
-    r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d),\d+ .*?\[([^\]]+)\].*?API call #\d+: model=(\S+) .*? in=(\d+) out=(\d+) total=\d+"
+    r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d),\d+ .*?\[([^\]]+)\].*?API call #\d+: model=(\S+).*? in=(\d+) out=(\d+) total=\d+"
 )
 _CALL_CACHE = re.compile(r"cache=(\d+)/\d+")
+_CALL_LOG_PREFIX = "agent.log"
 # Newest last: the live log is read from its byte offset, older copies only once.
-_CALL_LOG_NAMES = ("agent.log.2", "agent.log.1", "agent.log")
 _CALL_DAYS_KEPT = 45
+TZ_BASIS = "local"     # дни леджера считаются по местным суткам
+
+
+def _call_log_names(logs_dir: Path) -> List[str]:
+    """Все ротации ``agent.log*`` (их число задаёт ``logging.backup_count``).
+
+    Раньше имена были зашиты как три файла: при 3×5 МБ история обрывалась на
+    ~15 днях и «30 дней» в панели не совпадали с кабинетом. Теперь берём ровно
+    те файлы, что лежат на диске: живой ``agent.log`` и все ``agent.log.N``.
+    """
+    found: List[Tuple[int, str]] = []
+    try:
+        entries = list(logs_dir.glob(_CALL_LOG_PREFIX + "*"))
+    except OSError:
+        return []
+    for path in entries:
+        name = path.name
+        if name == _CALL_LOG_PREFIX:
+            found.append((10 ** 9, name))
+            continue
+        suffix = name[len(_CALL_LOG_PREFIX) + 1:]
+        if suffix.isascii() and suffix.isdigit():
+            found.append((int(suffix), name))
+    # От старых к новым: agent.log.N ... agent.log.1, живой последним. Порядок
+    # важен для ротаций: пока обрабатывается .3, маркер .2 ещё жив и отдаёт своё
+    # смещение новому .3 — иначе файл прочитался бы с нуля (двойной учёт).
+    backups = sorted([(rank, name) for rank, name in found if rank != 10 ** 9],
+                     reverse=True)
+    live = [name for rank, name in found if rank == 10 ** 9]
+    return [name for _rank, name in backups] + live
 
 
 # --------------------------------------------------------------------------- paths
@@ -379,6 +413,10 @@ def _head_digest(path: Path) -> str:
 
 
 def _peak_at(utc: "dt.datetime") -> bool:
+    # Праздники Китая считаются по пекинской дате: окно 01–04 UTC — это 09–12 в Пекине,
+    # 06–10 UTC — 14–18, то есть обе половины пика лежат в одной календарной дате.
+    if (utc + dt.timedelta(hours=8)).date().isoformat() in CN_HOLIDAYS:
+        return False
     hour = utc.hour + utc.minute / 60.0
     return utc.weekday() < 5 and any(start <= hour < end for start, end in PEAK_WINDOWS_UTC)
 
@@ -398,19 +436,31 @@ def _calls_ingest(state: Dict[str, Any]) -> bool:
     """Advance every log file from the byte it was last read to and add the deltas."""
     changed = False
     logs = _hermes_home() / "logs"
-    for name in _CALL_LOG_NAMES:
+    for name in _call_log_names(logs):
         path = logs / name
         try:
             size = path.stat().st_size
         except OSError:
             continue
-        mark = state["files"].get(name) or {}
         head = _head_digest(path)
-        start = int(mark.get("offset") or 0)
-        if mark.get("head") and mark["head"] != head:
-            # Rotated: this name holds other bytes now. The live log is fresh (read from
-            # zero); an older copy was already counted, so it is skipped, not re-read.
-            start = 0 if name == "agent.log" else size
+        marks = state["files"]
+        # Поколение файла узнаём по head: при ротации имя меняется (live -> .1,
+        # .1 -> .2 ...), поэтому маркер ищем не только под текущим именем, но и по
+        # содержимому. Иначе новый индекс читался бы с нуля (двойной учёт всех его
+        # вызовов) или с size (хвост, дописанный до ротации, терялся навсегда).
+        mark = marks.get(name) or {}
+        if mark.get("head") and mark.get("head") == head:
+            start = int(mark.get("offset") or 0)
+        else:
+            same = [(other, int(src.get("offset") or 0))
+                    for other, src in list(marks.items())
+                    if other != name and src.get("head") == head]
+            if same:
+                start = max(off for _other, off in same)
+                for other, _off in same:
+                    marks.pop(other, None)      # старое имя больше не существует
+            else:
+                start = 0
         if start > size:
             start = 0
         try:
@@ -444,7 +494,7 @@ def _calls_ingest(state: Dict[str, Any]) -> bool:
             # The log's ``in=`` is the whole prompt, cache hits included; the store and
             # the console keep the miss apart, so the same split is kept here.
             billed_miss = prompt - cached
-            day = (utc + dt.timedelta(hours=8)).date().isoformat()
+            day = when.date().isoformat()
             per_day = state["days"].setdefault(day, {})
             bucket = per_day.get(session)
             if not isinstance(bucket, dict):
@@ -460,23 +510,45 @@ def _calls_ingest(state: Dict[str, Any]) -> bool:
                 state["unpriced"] = int(state.get("unpriced") or 0) + 1
         state["files"][name] = {"offset": start + cut + 1, "head": head}
         changed = True
+    # Маркеры имён, которых больше нет на диске, не нужны: они только путают
+    # сопоставление по head при следующей ротации.
+    live = set(_call_log_names(logs))
+    for stale in [n for n in list(state["files"]) if n not in live]:
+        state["files"].pop(stale, None)
+        changed = True
     return changed
 
 
 def _calls_refresh() -> Dict[str, Any]:
     with _calls_lock:
         state = _calls_load()
-        changed = _calls_ingest(state)
+        if state.get("tz_basis") != TZ_BASIS:
+            # Лежер, собранный по пекинским суткам (или совсем старый), нельзя смешивать
+            # с местными: дни пересобираем из логов заново.
+            state = {"days": {}, "files": {}, "since": None, "tz_basis": TZ_BASIS}
+            changed = True
+        else:
+            changed = False
+        changed = _calls_ingest(state) or changed
         days = state["days"]
         if days:
             state["since"] = min(days)
-            cutoff = (dt.datetime.now(BEIJING) - dt.timedelta(days=_CALL_DAYS_KEPT)).date().isoformat()
+            cutoff = (_local_now() - dt.timedelta(days=_CALL_DAYS_KEPT)).date().isoformat()
             for day in [key for key in days if key < cutoff]:
                 days.pop(day, None)
                 changed = True
         if changed:
             _calls_save(state)
         return state
+
+
+def _tz_label() -> str:
+    """«UTC+3» из смещения машины — панель должна называть свои сутки честно."""
+    off = dt.datetime.now().astimezone().utcoffset() or dt.timedelta(0)
+    minutes = int(off.total_seconds() // 60)
+    sign = "+" if minutes >= 0 else "-"
+    hh, mm = divmod(abs(minutes), 60)
+    return "UTC%s%d" % (sign, hh) + (":%02d" % mm if mm else "")
 
 
 def _calls_window(days: Dict[str, Any], since: str) -> Dict[str, Any]:
@@ -512,7 +584,7 @@ def _calls_window(days: Dict[str, Any], since: str) -> Dict[str, Any]:
 
 def _calls_summary(state: Dict[str, Any]) -> Dict[str, Any]:
     """Today / 7d / 30d by Beijing day (the console's own day), plus today per chat."""
-    today = dt.datetime.now(BEIJING).date()
+    today = _local_now().date()
     days = state.get("days") or {}
     chats: Dict[str, Dict[str, Any]] = {}
     for session, bucket in (days.get(today.isoformat()) or {}).items():
@@ -529,7 +601,7 @@ def _calls_summary(state: Dict[str, Any]) -> Dict[str, Any]:
     window["sessions"] = len(chats)
     return {
         "day": today.isoformat(),
-        "tz": "UTC+8",
+        "tz": _tz_label(),
         "since": state.get("since"),
         "today": window,
         "last_7d": _calls_window(days, (today - dt.timedelta(days=6)).isoformat()),
@@ -576,11 +648,26 @@ def _chats_lifetime() -> Dict[str, Dict[str, Any]]:
 PEAK_WINDOWS_UTC = ((1, 4), (6, 10))
 
 
+# Праздники Китая, когда пиковый тариф не действует (постановление Госсовета
+# 国办发明电〔2025〕7号 от 2025-11-04, gov.cn). Указаны все дни каникул; выходные
+# в список можно не добавлять — они и так off-peak.
+CN_HOLIDAYS = frozenset("""
+2026-01-01 2026-01-02 2026-01-03
+2026-02-15 2026-02-16 2026-02-17 2026-02-18 2026-02-19 2026-02-20 2026-02-21 2026-02-22 2026-02-23
+2026-04-04 2026-04-05 2026-04-06
+2026-05-01 2026-05-02 2026-05-03 2026-05-04 2026-05-05
+2026-06-19 2026-06-20 2026-06-21
+2026-09-25 2026-09-26 2026-09-27
+2026-10-01 2026-10-02 2026-10-03 2026-10-04 2026-10-05 2026-10-06 2026-10-07
+""".split())
+# Следующий год дописывается сюда же одним блоком дат — иначе весь год пик
+# считался бы по будням, а в каникулы платформа берёт off-peak.
+
+
 def _peak_state() -> Dict[str, Any]:
     """Whether DeepSeek bills double right now, per its published schedule."""
     now = dt.datetime.now(dt.timezone.utc)
-    hour = now.hour + now.minute / 60.0
-    is_peak = now.weekday() < 5 and any(start <= hour < end for start, end in PEAK_WINDOWS_UTC)
+    is_peak = _peak_at(now)
     return {
         "is_peak": is_peak,
         "factor": 2 if is_peak else 1,
@@ -634,7 +721,7 @@ def _usage() -> Dict[str, Any]:
             "today": _calls_window({}, "9999"), "last_7d": _calls_window({}, "9999"),
             "last_30d": _calls_window({}, "9999"), "all": _calls_window({}, "9999"),
             "chats_today": {}, "since": None,
-            "day": dt.datetime.now(BEIJING).date().isoformat(), "tz": "UTC+8", "unpriced": 0,
+            "day": _local_now().date().isoformat(), "tz": _tz_label(), "unpriced": 0,
         }
 
     # Lifetime: the rollup is priced the console's way, so it wins whenever it has days;
@@ -659,7 +746,7 @@ def _usage() -> Dict[str, Any]:
     return {
         "ok": True,
         "currency": "CNY",
-        "cost_note": "DeepSeek's yuan card, peak x2 per request, Beijing days (the console's own arithmetic)",
+        "cost_note": "DeepSeek's yuan card, peak x2 per request, days by this machine's local time",
         "today": calls["today"],
         "last_7d": calls["last_7d"],
         "last_30d": calls["last_30d"],
