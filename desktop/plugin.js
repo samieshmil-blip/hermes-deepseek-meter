@@ -632,10 +632,11 @@ function useStats() {
   })
 }
 
-function toneFor(balance, usage, error) {
+function toneFor(balance, usage, error, peak) {
   if (error || (balance && balance.ok === false) || (usage && usage.ok === false)) return 'down'
   if (balance?.stale) return 'stale'
-  return 'ok'
+  // The dot reports DeepSeek's current tariff, not a cost: green off-peak, red in peak hours.
+  return peak?.is_peak ? 'pricey' : 'cheap'
 }
 
 // ── components ─────────────────────────────────────────────────────────────
@@ -850,7 +851,7 @@ function Meter() {
   const data = query.data
   const info = pickBalance(data?.balance)
   const today = data?.usage?.today
-  const tone = toneFor(data?.balance, data?.usage, query.error)
+  const tone = toneFor(data?.balance, data?.usage, query.error, data?.peak)
   const pct = contextPercent(sessionUsage)
   const pctLabel = pct == null ? null : Math.round(pct)
   const tip = query.error
@@ -880,7 +881,7 @@ function Meter() {
       type: 'button',
       className: 'dsm-chip',
       'data-tone': tone,
-      title: tip,
+      title: tip + (data?.peak ? ' · ' + (data.peak.is_peak ? t('peakPeak') : t('peakOff')) : ''),
       'aria-label': tip,
       'aria-expanded': open,
       onClick: () => setOpen(value => !value),
