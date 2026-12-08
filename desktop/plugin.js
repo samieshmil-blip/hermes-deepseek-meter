@@ -8,7 +8,7 @@
  * follows the app locale (system language) and falls back to `en`.
  */
 
-import { usePluginI18n, useQuery, useValue, host } from '@hermes/plugin-sdk'
+import { usePluginI18n, useQuery, useValue, atom, host } from '@hermes/plugin-sdk'
 import { useEffect, useRef, useState } from 'react'
 import { jsx, jsxs } from 'react/jsx-runtime'
 
@@ -25,6 +25,10 @@ const CALL_PRICEY_USD = 0.003
 const TOPUP_KEY = 'topup-ledger'
 const TOPUP_DAYS = 30
 const TOPUP_KEEP_MS = 90 * 24 * 3600 * 1000
+// Display currency for costs and the per-request price (Settings → Plugins).
+const CURRENCY_KEY = 'display-currency'
+const CURRENCIES = ['CNY', 'USD', 'RUB']
+const currencyAtom = atom('CNY')
 
 let api = null
 
@@ -85,6 +89,13 @@ const CSS = `
 .dsm-caption{margin-top:8px;padding-top:7px;border-top:1px solid var(--ui-stroke-secondary);
   font-size:10.5px;color:var(--ui-text-quaternary)}
 .dsm-error{margin-top:8px;font-size:10.5px;color:#d9534f;word-break:break-word}
+.dsm-settings{padding:4px 2px;font-size:12px;color:var(--ui-text-secondary)}
+.dsm-settings-title{font-weight:600;color:var(--ui-text-primary);margin-bottom:6px}
+.dsm-settings-row{display:flex;gap:6px;margin-bottom:8px}
+.dsm-opt{padding:5px 12px;border-radius:7px;border:1px solid var(--ui-stroke-secondary);background:transparent;
+  color:var(--ui-text-secondary);font-size:12px;cursor:pointer}
+.dsm-opt.is-on{border-color:var(--ui-accent);color:var(--ui-accent);font-weight:600}
+.dsm-settings-note{font-size:11px;color:var(--ui-text-quaternary)}
 `
 
 // ── locales ────────────────────────────────────────────────────────────────
@@ -103,6 +114,14 @@ const LOCALES = {
     fxRate: 'Rate, ¥ per $',
     total: 'Total',
     fxRateRub: 'Rate, ₽ per ¥',
+    month: 'Last 30 days',
+    modelsToday: 'Models · today',
+    hintBalance: 'Balance left on the DeepSeek account',
+    hintToppedUp: 'Left from paid top-ups — not a payment history',
+    hintCost: 'Estimated with the Hermes price table for this period',
+    hintModels: 'Tokens and cost per model, today',
+    settingsCurrency: 'Currency for costs',
+    settingsNote: 'Hermes computes costs in USD; the other currencies use the daily rate. The balance always stays in the account currency.',
     updated: 'Updated',
     account: 'Account',
     unavailable: 'unavailable',
@@ -141,6 +160,14 @@ const LOCALES = {
     fxRate: 'Курс, ¥ за $',
     total: 'Итого',
     fxRateRub: 'Курс, ₽ за ¥',
+    month: 'За 30 дней',
+    modelsToday: 'Модели · сегодня',
+    hintBalance: 'Остаток на счёте DeepSeek',
+    hintToppedUp: 'Осталось от пополнений — это не история платежей',
+    hintCost: 'Оценка по прайс-таблице Hermes за этот период',
+    hintModels: 'Токены и стоимость по модели за сегодня',
+    settingsCurrency: 'Валюта для стоимости',
+    settingsNote: 'Стоимость Hermes считает в долларах; остальные валюты — по курсу на сегодня. Баланс всегда в валюте счёта.',
     updated: 'Обновлено',
     account: 'Аккаунт',
     unavailable: 'недоступен',
@@ -179,6 +206,14 @@ const LOCALES = {
     fxRate: 'Курс, ¥ за $',
     total: 'Разом',
     fxRateRub: 'Курс, ₽ за ¥',
+    month: 'За 30 днів',
+    modelsToday: 'Моделі · сьогодні',
+    hintBalance: 'Залишок на рахунку DeepSeek',
+    hintToppedUp: 'Залишилось від поповнень — це не історія платежів',
+    hintCost: 'Оцінка за прайс-таблицею Hermes за цей період',
+    hintModels: 'Токени й вартість за моделлю, сьогодні',
+    settingsCurrency: 'Валюта для вартості',
+    settingsNote: 'Вартість Hermes рахує в доларах; інші валюти — за курсом на сьогодні. Баланс завжди у валюті рахунку.',
     updated: 'Оновлено',
     account: 'Обліковий запис',
     unavailable: 'недоступний',
@@ -217,6 +252,14 @@ const LOCALES = {
     fxRate: 'Tipo, ¥ por $',
     total: 'Total',
     fxRateRub: 'Tipo, ₽ por ¥',
+    month: 'Últimos 30 días',
+    modelsToday: 'Modelos · hoy',
+    hintBalance: 'Saldo restante en la cuenta DeepSeek',
+    hintToppedUp: 'Lo que queda de las recargas — no es un historial',
+    hintCost: 'Estimado con la tabla de precios de Hermes para este periodo',
+    hintModels: 'Tokens y coste por modelo, hoy',
+    settingsCurrency: 'Moneda de los costes',
+    settingsNote: 'Hermes calcula los costes en USD; las demás monedas usan el tipo de cambio diario. El saldo siempre en la moneda de la cuenta.',
     updated: 'Actualizado',
     account: 'Cuenta',
     unavailable: 'no disponible',
@@ -255,6 +298,14 @@ const LOCALES = {
     fxRate: 'Kurs, ¥ je $',
     total: 'Gesamt',
     fxRateRub: 'Kurs, ₽ je ¥',
+    month: 'Letzte 30 Tage',
+    modelsToday: 'Modelle · heute',
+    hintBalance: 'Restguthaben auf dem DeepSeek-Konto',
+    hintToppedUp: 'Was von Aufladungen übrig ist — keine Zahlungshistorie',
+    hintCost: 'Geschätzt mit der Hermes-Preistabelle für diesen Zeitraum',
+    hintModels: 'Tokens und Kosten je Modell, heute',
+    settingsCurrency: 'Währung für Kosten',
+    settingsNote: 'Hermes rechnet Kosten in USD; andere Währungen nutzen den Tageskurs. Das Guthaben bleibt in der Kontowährung.',
     updated: 'Aktualisiert',
     account: 'Konto',
     unavailable: 'nicht verfügbar',
@@ -293,6 +344,14 @@ const LOCALES = {
     fxRate: 'Taux, ¥ par $',
     total: 'Total',
     fxRateRub: 'Taux, ₽ par ¥',
+    month: '30 derniers jours',
+    modelsToday: 'Modèles · aujourd’hui',
+    hintBalance: 'Solde restant sur le compte DeepSeek',
+    hintToppedUp: 'Ce qui reste des recharges — pas un historique',
+    hintCost: 'Estimé avec la grille tarifaire Hermes pour cette période',
+    hintModels: 'Tokens et coût par modèle, aujourd’hui',
+    settingsCurrency: 'Devise des coûts',
+    settingsNote: 'Hermes calcule les coûts en USD ; les autres devises utilisent le taux du jour. Le solde reste dans la devise du compte.',
     updated: 'Actualisé',
     account: 'Compte',
     unavailable: 'indisponible',
@@ -331,6 +390,14 @@ const LOCALES = {
     fxRate: '汇率 ¥/$',
     total: '合计',
     fxRateRub: '汇率 ₽/¥',
+    month: '近 30 天',
+    modelsToday: '模型 · 今日',
+    hintBalance: 'DeepSeek 账户的剩余余额',
+    hintToppedUp: '充值剩余额，不是充值记录',
+    hintCost: '按 Hermes 价格表估算的本期费用',
+    hintModels: '今日各模型的 token 与费用',
+    settingsCurrency: '费用显示币种',
+    settingsNote: 'Hermes 以美元计算费用；其他币种按当日汇率换算。余额始终使用账户币种。',
     updated: '更新于',
     account: '账户',
     unavailable: '不可用',
@@ -369,6 +436,14 @@ const LOCALES = {
     fxRate: 'レート ¥/$',
     total: '合計',
     fxRateRub: 'レート ₽/¥',
+    month: '過去30日',
+    modelsToday: 'モデル · 本日',
+    hintBalance: 'DeepSeek アカウントの残高',
+    hintToppedUp: 'チャージ残額（入金履歴ではありません）',
+    hintCost: 'Hermes の価格表によるこの期間の推定額',
+    hintModels: '本日のモデル別トークンと費用',
+    settingsCurrency: '費用の通貨',
+    settingsNote: 'Hermes は費用を USD で計算します。他の通貨は当日のレートで換算。残高は常に口座通貨です。',
     updated: '更新',
     account: 'アカウント',
     unavailable: '利用不可',
@@ -415,26 +490,40 @@ function formatUsd(value, digits = 4) {
   return '$' + amount.toFixed(digits)
 }
 
-function formatRub(value) {
-  const amount = Number(value)
-  if (!Number.isFinite(amount)) return '—'
-  return Math.round(amount).toLocaleString('ru-RU') + ' ₽'
+// Costs arrive in USD; the panel renders them in the currency picked in Settings.
+// Without a rate the USD figure stands alone rather than inventing a conversion.
+function convertUsd(usd, fx, currency) {
+  const amount = Number(usd)
+  if (!Number.isFinite(amount)) return null
+  const rate = Number(fx?.rate)
+  const cnyRub = Number(fx?.cny_rub)
+  if (currency === 'USD' || !Number.isFinite(rate) || rate <= 0) {
+    return { value: amount, symbol: '$', digits: amount >= 1 ? 2 : 4 }
+  }
+  const yuan = amount * rate
+  if (currency === 'RUB' && Number.isFinite(cnyRub) && cnyRub > 0) {
+    return { value: yuan * cnyRub, symbol: '₽', digits: 0 }
+  }
+  return { value: yuan, symbol: '¥', digits: yuan >= 100 ? 0 : yuan >= 10 ? 1 : 2 }
 }
 
-// The cost table is USD; the DeepSeek balance is CNY. Both, at the daily rate the
-// backend fetched, so neither side lies. A ruble reader gets a third figure, derived
-// from the same feed. Without a rate the USD figure stands alone.
-function formatBoth(usd, rate, cnyRub) {
-  const amount = Number(usd)
-  if (!Number.isFinite(amount)) return '—'
-  const dollars = formatUsd(amount, amount >= 1 ? 2 : 4)
-  const fx = Number(rate)
-  if (!Number.isFinite(fx) || fx <= 0) return dollars
-  const yuan = amount * fx
-  const shown = dollars + ' ≈ ¥' + yuan.toFixed(yuan >= 100 ? 0 : yuan >= 10 ? 1 : 2)
-  const rub = Number(cnyRub)
-  if (!Number.isFinite(rub) || rub <= 0) return shown
-  return shown + ' ≈ ' + formatRub(yuan * rub)
+function formatConverted(usd, fx, currency) {
+  const conv = convertUsd(usd, fx, currency)
+  if (!conv) return '—'
+  const shown = conv.value.toLocaleString('ru-RU', {
+    minimumFractionDigits: conv.digits,
+    maximumFractionDigits: conv.digits
+  })
+  const main = conv.symbol + shown
+  if (currency === 'USD') return main
+  return main + ' · ' + formatUsd(Number(usd), Number(usd) >= 1 ? 2 : 4)
+}
+
+function formatPerCall(usd, fx, currency) {
+  const conv = convertUsd(usd, fx, currency)
+  if (!conv) return '—'
+  const digits = currency === 'USD' ? 4 : currency === 'CNY' ? 4 : 2
+  return conv.symbol + conv.value.toFixed(digits)
 }
 
 // Both funded blocks in one number, in CNY. An unknown currency stays uncombined
@@ -573,23 +662,27 @@ function toneFor(balance, usage, error) {
 
 // ── components ─────────────────────────────────────────────────────────────
 
-function Labelled({ label, value, strong }) {
-  return jsxs('div', { className: 'dsm-row', children: [
+function Labelled({ label, value, strong, hint }) {
+  return jsxs('div', { className: 'dsm-row', title: hint || undefined, children: [
     jsx('span', { className: 'dsm-row-label', children: label }),
     jsx('span', { className: strong ? 'dsm-row-value dsm-strong' : 'dsm-row-value', children: value })
   ] })
 }
 
-function PerCallRow({ label, usd }) {
+function PerCallRow({ label, usd, fx, currency }) {
   if (usd == null) return null
-  return jsxs('div', { className: 'dsm-row', children: [
-    jsx('span', { className: 'dsm-row-label', children: label }),
-    jsx('span', { className: 'dsm-row-value', children: jsx('span', {
-      className: 'dsm-pill',
-      'data-tone': costTone(usd),
-      children: formatUsd(usd)
-    }) })
-  ] })
+  return jsxs('div', {
+    className: 'dsm-row',
+    title: label,
+    children: [
+      jsx('span', { className: 'dsm-row-label', children: label }),
+      jsx('span', { className: 'dsm-row-value', children: jsx('span', {
+        className: 'dsm-pill',
+        'data-tone': costTone(usd),
+        children: formatPerCall(usd, fx, currency)
+      }) })
+    ]
+  })
 }
 
 function Panel({ data, error, fetchedAt, sessionUsage }) {
@@ -601,7 +694,9 @@ function Panel({ data, error, fetchedAt, sessionUsage }) {
   const fx = data?.fx
   const rate = Number(fx?.rate) > 0 ? Number(fx.rate) : null
   const rubRate = Number(fx?.cny_rub) > 0 ? Number(fx.cny_rub) : null
-  const money = usd => formatBoth(usd, rate, rubRate)
+  const currency = useValue(currencyAtom)
+  const money = usd => formatConverted(usd, fx, currency)
+  const month = usage?.last_30d
   const today = usage?.today
   const week = usage?.last_7d
   const all = usage?.all_time
@@ -621,9 +716,9 @@ function Panel({ data, error, fetchedAt, sessionUsage }) {
         rows.push(jsx(Labelled, { label: t('total'), value: formatMoney(combined, 'CNY'), strong: true }))
       }
     } else {
-      rows.push(jsx(Labelled, { label: t('balance'), value: formatMoney(info.total, info.currency), strong: true }))
+      rows.push(jsx(Labelled, { label: t('balance'), value: formatMoney(info.total, info.currency), strong: true, hint: t('hintBalance') }))
     }
-    rows.push(jsx(Labelled, { label: t('toppedUp'), value: formatMoney(info.topped_up, info.currency) }))
+    rows.push(jsx(Labelled, { label: t('toppedUp'), value: formatMoney(info.topped_up, info.currency), hint: t('hintToppedUp') }))
     const topUps = topUpSummary()
     if (topUps) {
       rows.push(jsx(Labelled, {
@@ -638,7 +733,7 @@ function Panel({ data, error, fetchedAt, sessionUsage }) {
   rows.push(jsx(Labelled, { label: t('updated'), value: formatClock(fetchedAt || balance?.fetched_at) }))
   rows.push(jsx(Labelled, {
     label: t('fxRate'),
-    value: rate ? rate.toFixed(4) + (fx?.updated_at ? ' · ' + formatDay(fx.updated_at) : '') : '—'
+    value: rate ? rate.toFixed(4) : '—'
   }))
   rows.push(jsx(Labelled, { label: t('fxRateRub'), value: rubRate ? rubRate.toFixed(3) : '—' }))
   if (balance?.is_available === false) {
@@ -669,23 +764,29 @@ function Panel({ data, error, fetchedAt, sessionUsage }) {
       jsx(Labelled, { label: t('today'), value: t('tokens', formatTokens(today.total)), strong: true }),
       jsx(Labelled, { label: t('inOut'), value: formatTokens(today.input) + ' / ' + formatTokens(today.output) }),
       today.cached ? jsx(Labelled, { label: t('fromCache'), value: formatTokens(today.cached) }) : null,
-      jsx(Labelled, { label: t('cost'), value: money(today.cost_usd) }),
-      jsx(PerCallRow, { label: t('perCall'), usd: perCallUsd(today) }),
+      jsx(Labelled, { label: t('cost'), value: money(today.cost_usd), hint: t('hintCost') }),
+      jsx(PerCallRow, { label: t('perCall') + ' · ' + t('today'), usd: perCallUsd(today), fx, currency }),
       jsx(Labelled, { label: t('calls'), value: t('callsLine', String(today.calls || 0), String(today.sessions || 0)) })
     ] }))
   }
 
-  if (week || all) {
+  if (week || month || all) {
     rows.push(jsxs('div', { className: 'dsm-group', children: [
       jsx(Labelled, {
         label: t('week'),
         value: week ? formatTokens(week.total) + ' · ' + money(week.cost_usd) : '—'
       }),
+      jsx(PerCallRow, { label: t('perCall') + ' · ' + t('week'), usd: perCallUsd(week), fx, currency }),
+      jsx(Labelled, {
+        label: t('month'),
+        value: month ? formatTokens(month.total) + ' · ' + money(month.cost_usd) : '—'
+      }),
+      jsx(PerCallRow, { label: t('perCall') + ' · ' + t('month'), usd: perCallUsd(month), fx, currency }),
       jsx(Labelled, {
         label: t('allTime'),
         value: all ? formatTokens(all.total) + ' · ' + money(all.cost_usd) : '—'
       }),
-      jsx(PerCallRow, { label: t('perCall'), usd: perCallUsd(week) })
+      jsx(PerCallRow, { label: t('perCall') + ' · ' + t('allTime'), usd: perCallUsd(all), fx, currency })
     ] }))
   }
 
@@ -700,10 +801,12 @@ function Panel({ data, error, fetchedAt, sessionUsage }) {
   }
 
   if (usage?.models?.length) {
+    rows.push(jsx('div', { className: 'dsm-caption-inline', children: t('modelsToday') }))
     rows.push(jsxs('div', { className: 'dsm-group', children: usage.models.slice(0, 4).map(model =>
       jsx(Labelled, {
         label: model.model,
-        value: formatTokens(model.input + model.output) + ' · ' + formatUsd(model.cost_usd)
+        value: formatTokens(model.input + model.output) + ' · ' + money(model.cost_usd),
+        hint: t('hintModels')
       }, model.model)
     ) }))
   }
@@ -734,7 +837,22 @@ function Meter() {
   const [open, setOpen] = useState(false)
   const rootRef = useRef(null)
   const query = useStats()
-  const sessionUsage = useValue(host.state.focusedUsage)
+  const liveUsage = useValue(host.state.focusedUsage)
+  const focusedId = useValue(host.state.focusedSessionId)
+  const [rpcUsage, setRpcUsage] = useState(null)
+
+  // The live atom carries usage only while a chat is streaming; after a gateway
+  // restart (or before the first message) it is empty, so ask the session itself.
+  useEffect(() => {
+    if (liveUsage || !focusedId) return undefined
+    let alive = true
+    host.request('session.usage', { session_id: focusedId })
+      .then(reply => { if (alive) setRpcUsage(reply?.usage || reply || null) })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [liveUsage, focusedId])
+
+  const sessionUsage = liveUsage || rpcUsage
   const data = query.data
   const info = pickBalance(data?.balance)
   const today = data?.usage?.today
@@ -799,6 +917,31 @@ function Meter() {
   ] })
 }
 
+function SettingsPage() {
+  const t = usePluginI18n(ID)
+  const currency = useValue(currencyAtom)
+  const pick = next => {
+    currencyAtom.set(next)
+    try {
+      api?.storage?.set(CURRENCY_KEY, next)
+    } catch {
+      /* storage unavailable: the choice lasts for this session only */
+    }
+  }
+  return jsxs('div', { className: 'dsm-settings', children: [
+    jsx('div', { className: 'dsm-settings-title', children: t('settingsCurrency') }),
+    jsx('div', { className: 'dsm-settings-row', children: CURRENCIES.map(code =>
+      jsx('button', {
+        type: 'button',
+        className: 'dsm-opt' + (code === currency ? ' is-on' : ''),
+        onClick: () => pick(code),
+        children: code
+      }, code)
+    ) }),
+    jsx('div', { className: 'dsm-settings-note', children: t('settingsNote') })
+  ] })
+}
+
 export default {
   id: ID,
   name: 'DeepSeek Meter',
@@ -806,6 +949,20 @@ export default {
   register(ctx) {
     api = ctx
     ctx.i18n.register(LOCALES)
+
+    try {
+      const saved = ctx.storage?.get(CURRENCY_KEY, null)
+      if (CURRENCIES.includes(saved)) currencyAtom.set(saved)
+    } catch {
+      /* no storage: keep the default currency */
+    }
+
+    ctx.registerSettingsPage?.({
+      id: 'settings',
+      title: 'DeepSeek Meter',
+      icon: 'zap',
+      render: () => jsx(SettingsPage, {})
+    })
 
     const style = document.createElement('style')
     style.textContent = CSS

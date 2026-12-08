@@ -26,6 +26,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import sqlite3
+import threading
 import time
 import urllib.request
 from pathlib import Path
@@ -45,6 +46,8 @@ HTTP_TIMEOUT = 8.0
 
 _cache: Dict[str, Any] = {"at": 0.0, "data": None}
 _fx_cache: Dict[str, Any] = {"at": 0.0, "data": None}
+_fx_lock = threading.Lock()
+_fx_refreshing = False
 
 
 # --------------------------------------------------------------------------- paths
@@ -84,47 +87,106 @@ def _api_key() -> Optional[str]:
 # ------------------------------------------------------------------------------ fx
 
 
-def _fx_rate() -> Dict[str, Any]:
-    """USD→CNY from a free daily feed, cached for 24 h.
+def _fx_path() -> Path:
+    """Where the last good rate is cached, so a start needs no network wait."""
+    return _hermes_home() / "plugins" / "deepseek-meter" / "data" / "fx.json"
 
-    Hermes' price table is USD while a CN DeepSeek account is funded in CNY, so the
-    panel needs a rate to state one cost in the currency the user actually pays.
-    One request per day; on failure the last good rate is served and marked stale.
+
+def _fx_saved() -> Optional[Dict[str, Any]]:
+    try:
+        data = json.loads(_fx_path().read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001 — a missing/corrupt cache is simply a cold start
+        return None
+    if isinstance(data, dict) and data.get("rate"):
+        data.setdefault("source", "open.er-api.com")
+        data["ok"] = True
+        return data
+    return None
+
+
+def _fx_store(data: Dict[str, Any]) -> None:
+    try:
+        path = _fx_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data), encoding="utf-8")
+    except Exception:  # noqa: BLE001 — the cache is an optimisation, never a failure
+        pass
+
+
+def _fx_fetch() -> Dict[str, Any]:
+    """One HTTPS call to the daily USD table; CNY and RUB both come from it."""
+    request = urllib.request.Request(FX_URL, headers={"Accept": "application/json"})
+    with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT) as response:
+        payload = json.loads(response.read().decode("utf-8", "replace"))
+    rates = payload.get("rates") or {}
+    cny = float(rates.get("CNY") or 0)
+    rub = float(rates.get("RUB") or 0)
+    if payload.get("result") != "success" or cny <= 0:
+        raise ValueError("rate feed returned no CNY rate")
+    return {
+        "pair": "USD/CNY",
+        "rate": round(cny, 4),
+        # CNY→RUB is derived from the same USD-based table, so a RUB reader needs no second call.
+        "cny_rub": round(rub / cny, 4) if rub > 0 else None,
+        "updated_at": payload.get("time_last_update_unix"),
+        "source": "open.er-api.com",
+        "ok": True,
+    }
+
+
+def _fx_refresh_async() -> None:
+    """Refresh in a daemon thread: a start (or a cold cache) never waits on the network."""
+    global _fx_refreshing
+    with _fx_lock:
+        if _fx_refreshing:
+            return
+        _fx_refreshing = True
+
+    def run() -> None:
+        global _fx_refreshing
+        try:
+            fresh = _fx_fetch()
+            _fx_cache.update({"at": time.time(), "data": fresh})
+            _fx_store(fresh)
+        except Exception:  # noqa: BLE001 — keep serving the previous rate
+            pass
+        finally:
+            with _fx_lock:
+                _fx_refreshing = False
+
+    threading.Thread(target=run, name="deepseek-meter-fx", daemon=True).start()
+
+
+def _fx_rate() -> Dict[str, Any]:
+    """USD→CNY (+ CNY→RUB) for the panel, served from cache and refreshed in the background.
+
+    A snapshot is kept on disk, so the first panel paint after a Hermes start shows the
+    last known rate immediately while a fresh one is fetched — no wait on 8 s of network.
     """
     now = time.time()
     cached = _fx_cache.get("data")
-    if cached and now - float(_fx_cache.get("at") or 0.0) < FX_TTL:
+    if not cached:
+        saved = _fx_saved()
+        if saved:
+            # at=0 marks it disk-sourced: serve now, refresh in the background.
+            _fx_cache.update({"at": 0.0, "data": saved})
+            cached = saved
+
+    if cached:
+        if now - float(_fx_cache.get("at") or 0.0) >= FX_TTL:
+            _fx_refresh_async()
         return cached  # type: ignore[return-value]
 
-    request = urllib.request.Request(FX_URL, headers={"Accept": "application/json"})
     try:
-        with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT) as response:
-            payload = json.loads(response.read().decode("utf-8", "replace"))
-        rates = payload.get("rates") or {}
-        cny = float(rates.get("CNY") or 0)
-        rub = float(rates.get("RUB") or 0)
-        if payload.get("result") != "success" or cny <= 0:
-            raise ValueError("rate feed returned no CNY rate")
-        data: Dict[str, Any] = {
-            "pair": "USD/CNY",
-            "rate": round(cny, 4),
-            # CNY→RUB is derived from the same USD-based table, so a RUB reader needs no second call.
-            "cny_rub": round(rub / cny, 4) if rub > 0 else None,
-            "updated_at": payload.get("time_last_update_unix"),
-            "source": "open.er-api.com",
-            "ok": True,
-        }
+        fresh = _fx_fetch()
     except Exception as exc:  # noqa: BLE001 — a missing rate is a readout, not a crash
-        message = f"{type(exc).__name__}: {exc}"
-        if cached:
-            stale = dict(cached)  # type: ignore[arg-type]
-            stale["stale"] = True
-            stale["error"] = message
-            return stale
-        return {"pair": "USD/CNY", "rate": None, "updated_at": None, "source": FX_URL, "ok": False, "error": message}
-
-    _fx_cache.update({"at": now, "data": data})
-    return data
+        return {
+            "pair": "USD/CNY", "rate": None, "cny_rub": None, "updated_at": None,
+            "source": FX_URL, "ok": False, "error": f"{type(exc).__name__}: {exc}",
+        }
+    _fx_cache.update({"at": now, "data": fresh})
+    _fx_store(fresh)
+    return fresh
 
 
 # ------------------------------------------------------------------------- balance
@@ -261,6 +323,7 @@ def _usage() -> Dict[str, Any]:
             "today": window(midnight),
             "24h": window(now - 86400),
             "7d": window(now - 7 * 86400),
+            "30d": window(now - 30 * 86400),
             "all": window(0),
         }
     except sqlite3.Error as exc:
@@ -275,6 +338,7 @@ def _usage() -> Dict[str, Any]:
         "today": windows["today"],
         "last_24h": windows["24h"],
         "last_7d": windows["7d"],
+        "last_30d": windows["30d"],
         "all_time": windows["all"],
         "models": models,
     }
