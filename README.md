@@ -60,7 +60,7 @@ The desktop half is opt-in, like every plugin-carried UI: enable **DeepSeek Mete
 
 What this plugin touches, in full:
 
-- **Network:** two outbound calls, nothing else. `GET https://api.deepseek.com/user/balance` with `Authorization: Bearer $DEEPS...EY` (the balance), and `GET https://open.er-api.com/v6/latest/USD` at most once per 24 h for the USD→CNY rate — that one carries no key, cookies or account data, and its response is used only to convert cost estimates for display.
+- **Network:** two outbound calls, nothing else. `GET https://api.deepseek.com/user/balance` with the `DEEPSEEK_API_KEY` key in the Authorization header (the balance), and `GET https://open.er-api.com/v6/latest/USD` at most once per 24 h for the USD→CNY rate — that one carries no key, cookies or account data, and its response is used only to convert cost estimates for display.
 - **Credentials:** the key is read through Hermes' own profile-scoped route (`agent.secret_scope.get_secret`), never from a file this plugin parses, and is never returned to the desktop renderer or logged. It is not stored, refreshed or transmitted anywhere but the call above.
 - **Local reads:** `$HERMES_HOME/state.db` opened read-only (`mode=ro`), table `session_model_usage` only — token counts, call counts, estimated cost, timestamps, model name. No message text, titles, prompts or tool output are read.
 - **No writes** to Hermes state, no tools, hooks, middleware or core patching: two `GET` routes (`/api/plugins/deepseek-meter/stats`, `/balance`).
