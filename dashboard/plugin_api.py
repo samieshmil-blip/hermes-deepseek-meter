@@ -269,78 +269,203 @@ def _compression_settings() -> Dict[str, Any]:
         return {"enabled": None, "threshold_pct": None}
 
 
-def _usage() -> Dict[str, Any]:
+def _usage_totals() -> Optional[Dict[str, Any]]:
+    """Lifetime counters from the local store — the only exact anchor it keeps.
+
+    ``session_model_usage`` is one row per session+model with running sums (no per-day
+    rows), so a day can only be derived from the *growth* of these totals.
+    """
     db = _hermes_home() / "state.db"
     if not db.exists():
-        return {"ok": False, "error": f"state.db not found at {db}"}
-
-    now = time.time()
-    midnight = dt.datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
-
+        return None
     try:
         con = sqlite3.connect("file:%s?mode=ro" % db.as_posix(), uri=True, timeout=3.0)
-    except sqlite3.Error as exc:
-        return {"ok": False, "error": f"sqlite: {exc}"}
-
+    except sqlite3.Error:
+        return None
     try:
-        def window(since: float) -> Dict[str, Any]:
-            row = con.execute(
-                "select coalesce(sum(input_tokens), 0), coalesce(sum(output_tokens), 0),"
-                " coalesce(sum(cache_read_tokens), 0), coalesce(sum(estimated_cost_usd), 0),"
-                " coalesce(sum(api_call_count), 0), count(distinct session_id)"
-                " from session_model_usage where coalesce(last_seen, first_seen, 0) >= ?",
-                (since,),
-            ).fetchone()
-            tokens_in, tokens_out, cached_read, cost, calls, sessions = row
-            return {
-                "input": int(tokens_in or 0),
-                "output": int(tokens_out or 0),
-                "cached": int(cached_read or 0),
-                "total": int((tokens_in or 0) + (tokens_out or 0)),
-                "cost_usd": round(float(cost or 0.0), 6),
-                "calls": int(calls or 0),
-                "sessions": int(sessions or 0),
-            }
-
-        models = [
-            {
-                "model": str(model or "?"),
-                "input": int(tokens_in or 0),
-                "output": int(tokens_out or 0),
-                "cost_usd": round(float(cost or 0.0), 6),
-                "calls": int(calls or 0),
-            }
-            for (model, tokens_in, tokens_out, cost, calls) in con.execute(
-                "select model, coalesce(sum(input_tokens), 0), coalesce(sum(output_tokens), 0),"
-                " coalesce(sum(estimated_cost_usd), 0), coalesce(sum(api_call_count), 0)"
-                " from session_model_usage where coalesce(last_seen, first_seen, 0) >= ?"
-                " group by model order by 4 desc",
-                (midnight,),
-            ).fetchall()
-        ]
-
-        windows = {
-            "today": window(midnight),
-            "24h": window(now - 86400),
-            "7d": window(now - 7 * 86400),
-            "30d": window(now - 30 * 86400),
-            "all": window(0),
-        }
-    except sqlite3.Error as exc:
-        return {"ok": False, "error": f"sqlite: {exc}"}
+        row = con.execute(
+            "select coalesce(sum(input_tokens),0), coalesce(sum(output_tokens),0),"
+            " coalesce(sum(cache_read_tokens),0), coalesce(sum(estimated_cost_usd),0),"
+            " coalesce(sum(api_call_count),0) from session_model_usage"
+        ).fetchone()
+    except sqlite3.Error:
+        return None
     finally:
         con.close()
+    return {
+        "input": int(row[0] or 0),
+        "output": int(row[1] or 0),
+        "cached": int(row[2] or 0),
+        "cost_usd": float(row[3] or 0.0),
+        "calls": int(row[4] or 0),
+    }
+
+
+def _ledger_path() -> Path:
+    return _hermes_home() / "plugins" / "deepseek-meter" / "data" / "usage-ledger.json"
+
+
+def _ledger_load() -> Dict[str, Any]:
+    try:
+        data = json.loads(_ledger_path().read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001 — a missing ledger is simply the first run
+        return {"days": {}, "last": None}
+    if not isinstance(data, dict):
+        return {"days": {}, "last": None}
+    data.setdefault("days", {})
+    if not isinstance(data["days"], dict):
+        data["days"] = {}
+    return data
+
+
+def _ledger_save(data: Dict[str, Any]) -> None:
+    try:
+        path = _ledger_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    except Exception:  # noqa: BLE001 — the ledger is an optimisation, never a failure
+        pass
+
+
+def _ledger_update(totals: Dict[str, Any]) -> Dict[str, Any]:
+    """Move the growth of the lifetime counters onto today's bucket and save."""
+    ledger = _ledger_load()
+    last = ledger.get("last")
+    today = dt.date.today().isoformat()
+    fields = ("input", "output", "cached", "cost_usd", "calls")
+    if isinstance(last, dict):
+        delta = {}
+        for key in fields:
+            try:
+                delta[key] = max(0.0, float(totals[key]) - float(last.get(key) or 0.0))
+            except (TypeError, ValueError):
+                delta[key] = 0.0
+        if any(delta.values()):
+            bucket = ledger["days"].setdefault(today, {key: 0 for key in fields})
+            for key in fields:
+                bucket[key] = float(bucket.get(key) or 0.0) + delta[key]
+    ledger["last"] = totals
+    # Keep 120 days: enough for the 30-day window with slack.
+    cutoff = (dt.date.today() - dt.timedelta(days=120)).isoformat()
+    ledger["days"] = {day: row for day, row in ledger["days"].items() if day >= cutoff}
+    _ledger_save(ledger)
+    return ledger
+
+
+def _ledger_window(days: Dict[str, Any], since_day: dt.date) -> Dict[str, Any]:
+    sums = {"input": 0.0, "output": 0.0, "cached": 0.0, "cost_usd": 0.0, "calls": 0.0}
+    for day, row in days.items():
+        try:
+            when = dt.date.fromisoformat(day)
+        except ValueError:
+            continue
+        if when < since_day:
+            continue
+        for key in sums:
+            sums[key] += float(row.get(key) or 0.0)
+    return {
+        "input": int(sums["input"]),
+        "output": int(sums["output"]),
+        "cached": int(sums["cached"]),
+        "total": int(sums["input"] + sums["output"]),
+        "cost_usd": round(sums["cost_usd"], 6),
+        "calls": int(sums["calls"]),
+        "sessions": None,
+        "measured": True,
+    }
+
+
+# DeepSeek's peak hours (official pricing page): 01:00-04:00 and 06:00-10:00 UTC,
+# Monday-Friday; every other hour is off-peak, where Hermes' price table already sits.
+PEAK_WINDOWS_UTC = ((1, 4), (6, 10))
+
+
+def _peak_state() -> Dict[str, Any]:
+    """Whether DeepSeek bills double right now, per its published schedule."""
+    now = dt.datetime.now(dt.timezone.utc)
+    hour = now.hour + now.minute / 60.0
+    is_peak = now.weekday() < 5 and any(start <= hour < end for start, end in PEAK_WINDOWS_UTC)
+    return {
+        "is_peak": is_peak,
+        "factor": 2 if is_peak else 1,
+        "windows_utc": "01:00–04:00, 06:00–10:00 UTC, Mon–Fri",
+        "now_utc": now.strftime("%H:%M"),
+    }
+
+
+def _usage_models() -> List[Dict[str, Any]]:
+    """Per-model lifetime totals — the store keeps no per-day rows, so this is not today's."""
+    db = _hermes_home() / "state.db"
+    if not db.exists():
+        return []
+    try:
+        con = sqlite3.connect("file:%s?mode=ro" % db.as_posix(), uri=True, timeout=3.0)
+    except sqlite3.Error:
+        return []
+    try:
+        rows = con.execute(
+            "select model, coalesce(sum(input_tokens),0), coalesce(sum(output_tokens),0),"
+            " coalesce(sum(estimated_cost_usd),0), coalesce(sum(api_call_count),0)"
+            " from session_model_usage group by model order by 4 desc limit 6"
+        ).fetchall()
+    except sqlite3.Error:
+        return []
+    finally:
+        con.close()
+    return [
+        {
+            "model": str(model or "?"),
+            "input": int(tokens_in or 0),
+            "output": int(tokens_out or 0),
+            "cost_usd": round(float(cost or 0.0), 6),
+            "calls": int(calls or 0),
+        }
+        for (model, tokens_in, tokens_out, cost, calls) in rows
+    ]
+
+
+def _usage() -> Dict[str, Any]:
+    totals = _usage_totals()
+    if totals is None:
+        return {"ok": False, "error": "state.db not found or unreadable"}
+
+    ledger = _ledger_update(totals)
+    days = ledger.get("days") or {}
+    today = dt.date.today()
+
+    now = time.time()
+
+    windows = {
+        "today": _ledger_window(days, today),
+        "7d": _ledger_window(days, today - dt.timedelta(days=6)),
+        "30d": _ledger_window(days, today - dt.timedelta(days=29)),
+        "all": {
+            "input": totals["input"],
+            "output": totals["output"],
+            "cached": totals["cached"],
+            "total": totals["input"] + totals["output"],
+            "cost_usd": round(float(totals["cost_usd"]), 6),
+            "calls": totals["calls"],
+            "sessions": None,
+            "measured": True,
+        },
+    }
+    windows["24h"] = windows["today"]
+
+    models = _usage_models()
 
     return {
         "ok": True,
         "currency": "USD",
-        "cost_note": "estimated from Hermes' price table, USD",
+        "cost_note": "Hermes' price table is off-peak USD; a peak-hours switch multiplies it",
         "today": windows["today"],
         "last_24h": windows["24h"],
         "last_7d": windows["7d"],
         "last_30d": windows["30d"],
         "all_time": windows["all"],
         "models": models,
+        "ledger_since": min(days) if days else today.isoformat(),
+        "generated_at": now,
     }
 
 
@@ -355,6 +480,7 @@ async def stats(force: int = 0) -> Dict[str, Any]:
         "usage": _usage(),
         "compression": _compression_settings(),
         "fx": _fx_rate(),
+        "peak": _peak_state(),
         "generated_at": time.time(),
     }
 

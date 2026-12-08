@@ -110,12 +110,17 @@ const LOCALES = {
     total: 'Total',
     fxRateRub: 'Rate, ₽ per ¥',
     month: 'Last 30 days',
-    modelsToday: 'Models · today',
     hintBalance: 'Balance left on the DeepSeek account',
     hintCost: 'Estimated with the Hermes price table for this period',
     settingsCurrency: 'Currency for costs',
     settingsSecondary: 'Reference currency',
     settingsNote: 'Hermes computes costs in USD; the other currencies use the daily rate. The balance always stays in the account currency.',
+    modelsAll: 'Models · all time',
+    ledgerSince: date => `periods counted since ${date}`,
+    tariff: 'Rate',
+    peakPeak: 'peak ×2',
+    peakOff: 'off-peak',
+    hintPeak: 'DeepSeek doubles prices in 01:00–04:00 and 06:00–10:00 UTC, Mon–Fri',
     updated: 'Updated',
     account: 'Account',
     unavailable: 'unavailable',
@@ -152,12 +157,17 @@ const LOCALES = {
     total: 'Итого',
     fxRateRub: 'Курс, ₽ за ¥',
     month: 'За 30 дней',
-    modelsToday: 'Модели · сегодня',
     hintBalance: 'Остаток на счёте DeepSeek',
     hintCost: 'Оценка по прайс-таблице Hermes за этот период',
     settingsCurrency: 'Валюта для стоимости',
     settingsSecondary: 'Справочная валюта',
     settingsNote: 'Стоимость Hermes считает в долларах; остальные валюты — по курсу на сегодня. Баланс всегда в валюте счёта.',
+    modelsAll: 'Модели · за всё время',
+    ledgerSince: date => `периоды считаются с ${date}`,
+    tariff: 'Тариф',
+    peakPeak: 'пик ×2',
+    peakOff: 'off-peak',
+    hintPeak: 'DeepSeek удваивает цену в 01:00–04:00 и 06:00–10:00 UTC, Пн–Пт',
     updated: 'Обновлено',
     account: 'Аккаунт',
     unavailable: 'недоступен',
@@ -194,12 +204,17 @@ const LOCALES = {
     total: 'Разом',
     fxRateRub: 'Курс, ₽ за ¥',
     month: 'За 30 днів',
-    modelsToday: 'Моделі · сьогодні',
     hintBalance: 'Залишок на рахунку DeepSeek',
     hintCost: 'Оцінка за прайс-таблицею Hermes за цей період',
     settingsCurrency: 'Валюта для вартості',
     settingsSecondary: 'Довідкова валюта',
     settingsNote: 'Вартість Hermes рахує в доларах; інші валюти — за курсом на сьогодні. Баланс завжди у валюті рахунку.',
+    modelsAll: 'Моделі · за весь час',
+    ledgerSince: date => `періоди рахуються з ${date}`,
+    tariff: 'Тариф',
+    peakPeak: 'пік ×2',
+    peakOff: 'off-peak',
+    hintPeak: 'DeepSeek подвоює ціну в 01:00–04:00 і 06:00–10:00 UTC, Пн–Пт',
     updated: 'Оновлено',
     account: 'Обліковий запис',
     unavailable: 'недоступний',
@@ -236,12 +251,17 @@ const LOCALES = {
     total: 'Total',
     fxRateRub: 'Tipo, ₽ por ¥',
     month: 'Últimos 30 días',
-    modelsToday: 'Modelos · hoy',
     hintBalance: 'Saldo restante en la cuenta DeepSeek',
     hintCost: 'Estimado con la tabla de precios de Hermes para este periodo',
     settingsCurrency: 'Moneda de los costes',
     settingsSecondary: 'Moneda de referencia',
     settingsNote: 'Hermes calcula los costes en USD; las demás monedas usan el tipo de cambio diario. El saldo siempre en la moneda de la cuenta.',
+    modelsAll: 'Modelos · todo el tiempo',
+    ledgerSince: date => `periodos desde ${date}`,
+    tariff: 'Tarifa',
+    peakPeak: 'pico ×2',
+    peakOff: 'valle',
+    hintPeak: 'DeepSeek duplica el precio 01:00–04:00 y 06:00–10:00 UTC, lun–vie',
     updated: 'Actualizado',
     account: 'Cuenta',
     unavailable: 'no disponible',
@@ -278,12 +298,17 @@ const LOCALES = {
     total: 'Gesamt',
     fxRateRub: 'Kurs, ₽ je ¥',
     month: 'Letzte 30 Tage',
-    modelsToday: 'Modelle · heute',
     hintBalance: 'Restguthaben auf dem DeepSeek-Konto',
     hintCost: 'Geschätzt mit der Hermes-Preistabelle für diesen Zeitraum',
     settingsCurrency: 'Währung für Kosten',
     settingsSecondary: 'Referenzwährung',
     settingsNote: 'Hermes rechnet Kosten in USD; andere Währungen nutzen den Tageskurs. Das Guthaben bleibt in der Kontowährung.',
+    modelsAll: 'Modelle · gesamt',
+    ledgerSince: date => `Zeiträume ab ${date}`,
+    tariff: 'Tarif',
+    peakPeak: 'Peak ×2',
+    peakOff: 'Off-Peak',
+    hintPeak: 'DeepSeek verdoppelt den Preis 01:00–04:00 und 06:00–10:00 UTC, Mo–Fr',
     updated: 'Aktualisiert',
     account: 'Konto',
     unavailable: 'nicht verfügbar',
@@ -320,12 +345,17 @@ const LOCALES = {
     total: 'Total',
     fxRateRub: 'Taux, ₽ par ¥',
     month: '30 derniers jours',
-    modelsToday: 'Modèles · aujourd’hui',
     hintBalance: 'Solde restant sur le compte DeepSeek',
     hintCost: 'Estimé avec la grille tarifaire Hermes pour cette période',
     settingsCurrency: 'Devise des coûts',
     settingsSecondary: 'Devise de référence',
     settingsNote: 'Hermes calcule les coûts en USD ; les autres devises utilisent le taux du jour. Le solde reste dans la devise du compte.',
+    modelsAll: 'Modèles · total',
+    ledgerSince: date => `périodes depuis ${date}`,
+    tariff: 'Tarif',
+    peakPeak: 'pic ×2',
+    peakOff: 'heures creuses',
+    hintPeak: 'DeepSeek double le prix 01:00–04:00 et 06:00–10:00 UTC, lun–ven',
     updated: 'Actualisé',
     account: 'Compte',
     unavailable: 'indisponible',
@@ -362,12 +392,17 @@ const LOCALES = {
     total: '合计',
     fxRateRub: '汇率 ₽/¥',
     month: '近 30 天',
-    modelsToday: '模型 · 今日',
     hintBalance: 'DeepSeek 账户的剩余余额',
     hintCost: '按 Hermes 价格表估算的本期费用',
     settingsCurrency: '费用显示币种',
     settingsSecondary: '参考币种',
     settingsNote: 'Hermes 以美元计算费用；其他币种按当日汇率换算。余额始终使用账户币种。',
+    modelsAll: '模型 · 全部',
+    ledgerSince: date => `统计自 ${date}`,
+    tariff: '费率',
+    peakPeak: '高峰 ×2',
+    peakOff: '低谷',
+    hintPeak: 'DeepSeek 在 UTC 01:00–04:00 与 06:00–10:00（周一至周五）价格翻倍',
     updated: '更新于',
     account: '账户',
     unavailable: '不可用',
@@ -404,12 +439,17 @@ const LOCALES = {
     total: '合計',
     fxRateRub: 'レート ₽/¥',
     month: '過去30日',
-    modelsToday: 'モデル · 本日',
     hintBalance: 'DeepSeek アカウントの残高',
     hintCost: 'Hermes の価格表によるこの期間の推定額',
     settingsCurrency: '費用の通貨',
     settingsSecondary: '参考通貨',
     settingsNote: 'Hermes は費用を USD で計算します。他の通貨は当日のレートで換算。残高は常に口座通貨です。',
+    modelsAll: 'モデル · 全期間',
+    ledgerSince: date => `${date} から集計`,
+    tariff: '料金',
+    peakPeak: 'ピーク ×2',
+    peakOff: 'オフピーク',
+    hintPeak: 'DeepSeek は UTC 01:00–04:00 と 06:00–10:00（月〜金）で 2 倍',
     updated: '更新',
     account: 'アカウント',
     unavailable: '利用不可',
@@ -532,6 +572,11 @@ function formatTokens(count) {
   return String(Math.round(value))
 }
 
+function formatDayFromIso(iso) {
+  const parts = String(iso || '').split('-')
+  return parts.length === 3 ? parts[2] + '.' + parts[1] : String(iso || '—')
+}
+
 function formatClock(seconds) {
   if (!seconds) return '—'
   try {
@@ -596,7 +641,7 @@ function Labelled({ label, value, strong, hint }) {
   ] })
 }
 
-function PerCallRow({ label, usd, fx, currency }) {
+function PerCallRow({ label, usd, fx, currency, factor = 1 }) {
   if (usd == null) return null
   return jsxs('div', {
     className: 'dsm-row',
@@ -606,7 +651,7 @@ function PerCallRow({ label, usd, fx, currency }) {
       jsx('span', { className: 'dsm-row-value', children: jsx('span', {
         className: 'dsm-pill',
         'data-tone': costTone(usd),
-        children: formatPerCall(usd, fx, currency)
+        children: formatPerCall(usd * factor, fx, currency)
       }) })
     ]
   })
@@ -623,7 +668,7 @@ function Panel({ data, error, fetchedAt, sessionUsage }) {
   const rubRate = Number(fx?.cny_rub) > 0 ? Number(fx.cny_rub) : null
   const currency = useValue(currencyAtom)
   const secondary = useValue(secondaryAtom)
-  const money = usd => formatConverted(usd, fx, currency, secondary)
+  const money = usd => formatConverted(Number(usd || 0) * factor, fx, currency, secondary)
   const month = usage?.last_30d
   const today = usage?.today
   const week = usage?.last_7d
@@ -659,6 +704,11 @@ function Panel({ data, error, fetchedAt, sessionUsage }) {
     value: rate ? rate.toFixed(4) : '—'
   }))
   rows.push(jsx(Labelled, { label: t('fxRateRub'), value: rubRate ? rubRate.toFixed(3) : '—' }))
+  rows.push(jsx(Labelled, {
+    label: t('tariff'),
+    value: factor === 2 ? t('peakPeak') : t('peakOff'),
+    hint: t('hintPeak')
+  }))
   if (balance?.is_available === false) {
     rows.push(jsx(Labelled, { label: t('account'), value: t('unavailable') }))
   }
@@ -684,7 +734,7 @@ function Panel({ data, error, fetchedAt, sessionUsage }) {
 
   // ── which model is doing the work (today) ─────────────────────────
   if (usage?.models?.length) {
-    rows.push(jsx('div', { className: 'dsm-caption-inline', children: t('modelsToday') }))
+    rows.push(jsx('div', { className: 'dsm-caption-inline', children: t('modelsAll') }))
     rows.push(jsxs('div', { className: 'dsm-group', children: usage.models.slice(0, 6).map(model =>
       jsx(Labelled, {
         label: model.model,
@@ -701,8 +751,13 @@ function Panel({ data, error, fetchedAt, sessionUsage }) {
       jsx(Labelled, { label: t('inOut'), value: formatTokens(today.input) + ' / ' + formatTokens(today.output) }),
       today.cached ? jsx(Labelled, { label: t('fromCache'), value: formatTokens(today.cached) }) : null,
       jsx(Labelled, { label: t('cost'), value: money(today.cost_usd), hint: t('today') + ' · ' + t('hintCost') }),
-      jsx(PerCallRow, { label: t('perCall') + ' · ' + t('today'), usd: perCallUsd(today), fx, currency }),
-      jsx(Labelled, { label: t('calls'), value: t('callsLine', String(today.calls || 0), String(today.sessions || 0)) })
+      jsx(PerCallRow, { label: t('perCall') + ' · ' + t('today'), usd: perCallUsd(today), fx, currency, factor }),
+      jsx(Labelled, {
+        label: t('calls'),
+        value: today.sessions
+          ? t('callsLine', String(today.calls || 0), String(today.sessions))
+          : t('calls') + ': ' + (today.calls || 0)
+      })
     ] }))
   }
 
@@ -713,19 +768,19 @@ function Panel({ data, error, fetchedAt, sessionUsage }) {
         value: week ? formatTokens(week.total) + ' · ' + money(week.cost_usd) : '—',
         hint: t('week') + ' · ' + t('hintCost')
       }),
-      jsx(PerCallRow, { label: t('perCall') + ' · ' + t('week'), usd: perCallUsd(week), fx, currency }),
+      jsx(PerCallRow, { label: t('perCall') + ' · ' + t('week'), usd: perCallUsd(week), fx, currency, factor }),
       jsx(Labelled, {
         label: t('month'),
         value: month ? formatTokens(month.total) + ' · ' + money(month.cost_usd) : '—',
         hint: t('month') + ' · ' + t('hintCost')
       }),
-      jsx(PerCallRow, { label: t('perCall') + ' · ' + t('month'), usd: perCallUsd(month), fx, currency }),
+      jsx(PerCallRow, { label: t('perCall') + ' · ' + t('month'), usd: perCallUsd(month), fx, currency, factor }),
       jsx(Labelled, {
         label: t('allTime'),
         value: all ? formatTokens(all.total) + ' · ' + money(all.cost_usd) : '—',
         hint: t('allTime') + ' · ' + t('hintCost')
       }),
-      jsx(PerCallRow, { label: t('perCall') + ' · ' + t('allTime'), usd: perCallUsd(all), fx, currency })
+      jsx(PerCallRow, { label: t('perCall') + ' · ' + t('allTime'), usd: perCallUsd(all), fx, currency, factor })
     ] }))
   }
 
@@ -747,6 +802,9 @@ function Panel({ data, error, fetchedAt, sessionUsage }) {
     rows.push(jsx('div', { className: 'dsm-error', children: t('usageError', String(usage.error || '—')) }))
   }
   rows.push(jsx('div', { className: 'dsm-caption', children: captionText(t, data?.compression) }))
+  if (data?.ledger_since) {
+    rows.push(jsx('div', { className: 'dsm-caption-inline', children: t('ledgerSince', formatDayFromIso(data.ledger_since)) }))
+  }
 
   return jsxs('div', { className: 'dsm-body', children: [
     jsxs('div', { className: 'dsm-head', children: [
