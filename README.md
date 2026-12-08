@@ -23,7 +23,7 @@ The UI follows the app language (your system locale) and falls back to English. 
 | Today / 7 days / all-time tokens and cost | aggregates from `session_model_usage` in the local `state.db` |
 | Per-model split | same table, grouped by model |
 
-Costs are Hermes' own estimate from its price table, computed in **USD**. The panel prints the yuan value at a **US-dollar/CNY rate the backend fetches once a day** (`open.er-api.com`, cached 24 h, no key) and names the rate under the totals, so a CNY-funded account reads costs in the currency it actually pays. If the rate feed is unreachable the USD figure stands alone. When DeepSeek reports balances in more than one currency, the panel lists each block and one combined total in CNY.
+Costs are Hermes' own estimate from its price table, computed in **USD**. The panel prints them in a **main currency chosen in Settings → Plugins** (CNY / USD / RUB, CNY by default) plus an optional **reference currency** (RUB by default, or none), using a **US-dollar/CNY rate the backend fetches once a day** (`open.er-api.com`, cached 24 h, no key; the last snapshot is kept on disk so a Hermes start paints instantly and refreshes in the background). If the rate feed is unreachable only the USD figure is shown. When DeepSeek reports balances in more than one currency, the panel lists each block and one combined total in CNY.
 
 Two things about that panel are worth knowing:
 

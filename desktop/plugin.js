@@ -27,8 +27,11 @@ const TOPUP_DAYS = 30
 const TOPUP_KEEP_MS = 90 * 24 * 3600 * 1000
 // Display currency for costs and the per-request price (Settings → Plugins).
 const CURRENCY_KEY = 'display-currency'
+const SECONDARY_KEY = 'secondary-currency'
 const CURRENCIES = ['CNY', 'USD', 'RUB']
+const SECONDARY_OPTIONS = ['RUB', 'CNY', 'USD', 'none']
 const currencyAtom = atom('CNY')
+const secondaryAtom = atom('RUB')
 
 let api = null
 
@@ -121,6 +124,7 @@ const LOCALES = {
     hintCost: 'Estimated with the Hermes price table for this period',
     hintModels: 'Tokens and cost per model, today',
     settingsCurrency: 'Currency for costs',
+    settingsSecondary: 'Reference currency',
     settingsNote: 'Hermes computes costs in USD; the other currencies use the daily rate. The balance always stays in the account currency.',
     updated: 'Updated',
     account: 'Account',
@@ -167,6 +171,7 @@ const LOCALES = {
     hintCost: 'Оценка по прайс-таблице Hermes за этот период',
     hintModels: 'Токены и стоимость по модели за сегодня',
     settingsCurrency: 'Валюта для стоимости',
+    settingsSecondary: 'Справочная валюта',
     settingsNote: 'Стоимость Hermes считает в долларах; остальные валюты — по курсу на сегодня. Баланс всегда в валюте счёта.',
     updated: 'Обновлено',
     account: 'Аккаунт',
@@ -213,6 +218,7 @@ const LOCALES = {
     hintCost: 'Оцінка за прайс-таблицею Hermes за цей період',
     hintModels: 'Токени й вартість за моделлю, сьогодні',
     settingsCurrency: 'Валюта для вартості',
+    settingsSecondary: 'Довідкова валюта',
     settingsNote: 'Вартість Hermes рахує в доларах; інші валюти — за курсом на сьогодні. Баланс завжди у валюті рахунку.',
     updated: 'Оновлено',
     account: 'Обліковий запис',
@@ -259,6 +265,7 @@ const LOCALES = {
     hintCost: 'Estimado con la tabla de precios de Hermes para este periodo',
     hintModels: 'Tokens y coste por modelo, hoy',
     settingsCurrency: 'Moneda de los costes',
+    settingsSecondary: 'Moneda de referencia',
     settingsNote: 'Hermes calcula los costes en USD; las demás monedas usan el tipo de cambio diario. El saldo siempre en la moneda de la cuenta.',
     updated: 'Actualizado',
     account: 'Cuenta',
@@ -305,6 +312,7 @@ const LOCALES = {
     hintCost: 'Geschätzt mit der Hermes-Preistabelle für diesen Zeitraum',
     hintModels: 'Tokens und Kosten je Modell, heute',
     settingsCurrency: 'Währung für Kosten',
+    settingsSecondary: 'Referenzwährung',
     settingsNote: 'Hermes rechnet Kosten in USD; andere Währungen nutzen den Tageskurs. Das Guthaben bleibt in der Kontowährung.',
     updated: 'Aktualisiert',
     account: 'Konto',
@@ -351,6 +359,7 @@ const LOCALES = {
     hintCost: 'Estimé avec la grille tarifaire Hermes pour cette période',
     hintModels: 'Tokens et coût par modèle, aujourd’hui',
     settingsCurrency: 'Devise des coûts',
+    settingsSecondary: 'Devise de référence',
     settingsNote: 'Hermes calcule les coûts en USD ; les autres devises utilisent le taux du jour. Le solde reste dans la devise du compte.',
     updated: 'Actualisé',
     account: 'Compte',
@@ -397,6 +406,7 @@ const LOCALES = {
     hintCost: '按 Hermes 价格表估算的本期费用',
     hintModels: '今日各模型的 token 与费用',
     settingsCurrency: '费用显示币种',
+    settingsSecondary: '参考币种',
     settingsNote: 'Hermes 以美元计算费用；其他币种按当日汇率换算。余额始终使用账户币种。',
     updated: '更新于',
     account: '账户',
@@ -443,6 +453,7 @@ const LOCALES = {
     hintCost: 'Hermes の価格表によるこの期間の推定額',
     hintModels: '本日のモデル別トークンと費用',
     settingsCurrency: '費用の通貨',
+    settingsSecondary: '参考通貨',
     settingsNote: 'Hermes は費用を USD で計算します。他の通貨は当日のレートで換算。残高は常に口座通貨です。',
     updated: '更新',
     account: 'アカウント',
@@ -507,16 +518,21 @@ function convertUsd(usd, fx, currency) {
   return { value: yuan, symbol: '¥', digits: yuan >= 100 ? 0 : yuan >= 10 ? 1 : 2 }
 }
 
-function formatConverted(usd, fx, currency) {
-  const conv = convertUsd(usd, fx, currency)
-  if (!conv) return '—'
-  const shown = conv.value.toLocaleString('ru-RU', {
+function formatAmount(conv) {
+  return conv.symbol + conv.value.toLocaleString('ru-RU', {
     minimumFractionDigits: conv.digits,
     maximumFractionDigits: conv.digits
   })
-  const main = conv.symbol + shown
-  if (currency === 'USD') return main
-  return main + ' · ' + formatUsd(Number(usd), Number(usd) >= 1 ? 2 : 4)
+}
+
+function formatConverted(usd, fx, currency, secondary) {
+  const conv = convertUsd(usd, fx, currency)
+  if (!conv) return '—'
+  const main = formatAmount(conv)
+  const refCode = secondary && secondary !== currency && secondary !== 'none' ? secondary : null
+  if (!refCode) return main
+  const ref = convertUsd(usd, fx, refCode)
+  return ref ? main + ' · ' + formatAmount(ref) : main
 }
 
 function formatPerCall(usd, fx, currency) {
@@ -695,7 +711,8 @@ function Panel({ data, error, fetchedAt, sessionUsage }) {
   const rate = Number(fx?.rate) > 0 ? Number(fx.rate) : null
   const rubRate = Number(fx?.cny_rub) > 0 ? Number(fx.cny_rub) : null
   const currency = useValue(currencyAtom)
-  const money = usd => formatConverted(usd, fx, currency)
+  const secondary = useValue(secondaryAtom)
+  const money = usd => formatConverted(usd, fx, currency, secondary)
   const month = usage?.last_30d
   const today = usage?.today
   const week = usage?.last_7d
@@ -920,24 +937,35 @@ function Meter() {
 function SettingsPage() {
   const t = usePluginI18n(ID)
   const currency = useValue(currencyAtom)
-  const pick = next => {
-    currencyAtom.set(next)
+  const secondary = useValue(secondaryAtom)
+  const save = (key, next) => {
     try {
-      api?.storage?.set(CURRENCY_KEY, next)
+      api?.storage?.set(key, next)
     } catch {
       /* storage unavailable: the choice lasts for this session only */
     }
   }
+  const pickMain = next => {
+    currencyAtom.set(next)
+    save(CURRENCY_KEY, next)
+  }
+  const pickRef = next => {
+    secondaryAtom.set(next)
+    save(SECONDARY_KEY, next)
+  }
+  const options = list => jsx('div', { className: 'dsm-settings-row', children: list.map(code =>
+    jsx('button', {
+      type: 'button',
+      className: 'dsm-opt' + (code === (list === SECONDARY_OPTIONS ? secondary : currency) ? ' is-on' : ''),
+      onClick: () => (list === SECONDARY_OPTIONS ? pickRef(code) : pickMain(code)),
+      children: code === 'none' ? '—' : code
+    }, code)
+  ) })
   return jsxs('div', { className: 'dsm-settings', children: [
     jsx('div', { className: 'dsm-settings-title', children: t('settingsCurrency') }),
-    jsx('div', { className: 'dsm-settings-row', children: CURRENCIES.map(code =>
-      jsx('button', {
-        type: 'button',
-        className: 'dsm-opt' + (code === currency ? ' is-on' : ''),
-        onClick: () => pick(code),
-        children: code
-      }, code)
-    ) }),
+    options(CURRENCIES),
+    jsx('div', { className: 'dsm-settings-title', children: t('settingsSecondary') }),
+    options(SECONDARY_OPTIONS),
     jsx('div', { className: 'dsm-settings-note', children: t('settingsNote') })
   ] })
 }
@@ -953,8 +981,10 @@ export default {
     try {
       const saved = ctx.storage?.get(CURRENCY_KEY, null)
       if (CURRENCIES.includes(saved)) currencyAtom.set(saved)
+      const savedRef = ctx.storage?.get(SECONDARY_KEY, null)
+      if (SECONDARY_OPTIONS.includes(savedRef)) secondaryAtom.set(savedRef)
     } catch {
-      /* no storage: keep the default currency */
+      /* no storage: keep the defaults */
     }
 
     ctx.registerSettingsPage?.({
